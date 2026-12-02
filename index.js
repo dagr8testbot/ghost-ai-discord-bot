@@ -378,13 +378,6 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   pushHistory(session.textChannelId, 'user', `${username} (voice): ${transcript}`);
   pushHistory(session.textChannelId, 'model', reply);
 
-  // Post the text reply so people can read it too.
-  if (textChannel?.isTextBased()) {
-    for (const chunk of splitReply(reply)) {
-      await textChannel.send(chunk).catch(() => {});
-    }
-  }
-
   // Speak it out loud. If TTS fails, the text reply above still stands.
   try {
     const wavBuffer = await speakText(reply);
