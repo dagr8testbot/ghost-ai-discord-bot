@@ -348,21 +348,36 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
 
   const textChannel = await client.channels.fetch(session.textChannelId).catch(() => null);
 
-  /* One Gemini call: transcribe the audio AND reply to it. */ let transcript = ''; let reply = '';
+  let transcript;
   try {
     const wav = pcmToWav(downsample48kStereoTo16kMono(pcm48k), 16000);
-    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const systemPrompt = roastRoll ? `${VOICE_SYSTEM_PROMPT} The person speaking right now IS FlipMula, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.` : VOICE_SYSTEM_PROMPT; const data = await geminiPost(GEMINI_MODEL, { system_instruction: { parts: [{ text: systemPrompt }] }, contents: [{ parts: [{ text: `Listen to the audio and reply to what the speaker said. Output exactly two lines and nothing else:
-TRANSCRIPT: <exactly what the speaker said>
-REPLY: <your in-character reply, 1-2 sentences>` }, { inlineData: { mimeType: 'audio/wav', data: wav.toString('base64') } }] }], generationConfig: { maxOutputTokens: MAX_VOICE_TOKENS, temperature: 0.8 } }); const output = extractText(data).trim(); const transcriptMatch = output.match(/^TRANSCRIPT:\s*(.*)$/m); const replyMatch = output.match(/^REPLY:\s*(.*)$/m); if (transcriptMatch && replyMatch) { transcript = transcriptMatch[1].trim(); reply = replyMatch[1].trim(); } else { reply = output; } // unparseable output: speak it as-is, skip memory for this turn
+    transcript = await transcribeAudio(wav);
   } catch (err) {
-    console.error('Voice AI error:', err.message);
+    console.error('Transcription error:', err.message);
     return; // stay quiet — no point speaking an error out loud
   }
-  if (!reply) return;
+  if (!transcript) return;
 
-  if (transcript) { console.log(`[voice] ${username}: ${transcript}`); pushHistory(session.textChannelId, 'user', `${username} (voice): ${transcript}`); pushHistory(session.textChannelId, 'model', reply); }
+  console.log(`[voice] ${username}: ${transcript}`);
 
-  
+  let reply;
+  try {
+    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
+    const systemPrompt = roastRoll
+      ? `${VOICE_SYSTEM_PROMPT} The person speaking right now IS FlipMula, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
+      : VOICE_SYSTEM_PROMPT;
+    reply = await askGemini(session.textChannelId, `${username} (voice): ${transcript}`, {
+      systemPrompt,
+      maxTokens: MAX_VOICE_TOKENS,
+    });
+  } catch (err) {
+    console.error('Voice AI error:', err.message);
+    return;
+  }
+
+  pushHistory(session.textChannelId, 'user', `${username} (voice): ${transcript}`);
+  pushHistory(session.textChannelId, 'model', reply);
+
   // Speak it out loud. If TTS fails, the text reply above still stands.
   try {
     const wavBuffer = await speakText(reply);
