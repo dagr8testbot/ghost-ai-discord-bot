@@ -382,14 +382,18 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   // Speak it out loud. If TTS fails, the text reply above still stands.
   try {
     const wavBuffer = await speakText(reply);
-    const resource = createAudioResource(Readable.from(wavBuffer), {
+    const resource = createAudioResource(Readable.from([wavBuffer]), {
       inputType: StreamType.Arbitrary, // ffmpeg transcodes the WAV to Opus
     });
+    session.player.once(AudioPlayerStatus.Idle, () => 
+      {  session.player.stop();  resource.destroy();
+      });
     session.player.play(resource);
   } catch (err) {
     console.error('TTS error:', err.message);
   }
 }
+
 
 function attachVoiceListeners(session, guildId) {
   const { connection, player } = session;
