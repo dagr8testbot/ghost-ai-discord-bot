@@ -48,6 +48,95 @@ const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
 const FLIPMULA_USER_ID = '1285334059355541291'; // FlipMula — worst player in the clan
+
+// ---------- Persistent memory (Supabase) ----------
+// Ghost remembers people across restarts: facts about each user, including
+// who was rude to it (grudges). Stored in the mw4-camo-tracker Supabase
+// project, table ghost_memories. If the env vars are missing, memory is
+// silently off — the bot still works, it just forgets on restart.
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
+const MEMORY_SUMMARY_EVERY = 5; // summarize a user after every 5 exchanges
+
+const memoryCache = new Map(); // userId -> { facts, username }
+const recentByUser = new Map(); // userId -> [last few user texts]
+const exchangeCount = new Map(); // userId -> exchanges since last summary
+
+async function sbRequest(path, method, body) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      method,
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      console.error('Supabase error:', res.status, (await res.text().catch(() => '')).slice(0, 200));
+      return null;
+    }
+    return await res.json().catch(() => null);
+  } catch (err) {
+    console.error('Supabase request failed:', err.message);
+    return null;
+  }
+}
+
+async function getMemory(userId) {
+  if (memoryCache.has(userId)) return memoryCache.get(userId).facts;
+  const rows = await sbRequest(`ghost_memories?user_id=eq.${encodeURIComponent(userId)}&select=facts,username`, 'GET');
+  const facts = rows && rows[0] ? rows[0].facts || '' : '';
+  const username = rows && rows[0] ? rows[0].username || '' : '';
+  memoryCache.set(userId, { facts, username });
+  return facts;
+}
+
+async function saveMemory(userId, username, facts) {
+  memoryCache.set(userId, { facts, username });
+  await sbRequest('ghost_memories?on_conflict=user_id', 'POST', {
+    user_id: userId,
+    username,
+    facts,
+    updated_at: new Date().toISOString(),
+  });
+}
+
+function trackExchange(userId, userText) {
+  const list = recentByUser.get(userId) || [];
+  list.push(userText.slice(0, 300));
+  if (list.length > MEMORY_SUMMARY_EVERY) list.shift();
+  recentByUser.set(userId, list);
+}
+
+async function summarizeMemory(userId, username) {
+  const recent = recentByUser.get(userId) || [];
+  if (!recent.length) return;
+  const oldFacts = (memoryCache.get(userId) || {}).facts || 'Nothing yet.';
+  try {
+    const data = await callGemini(`${GEMINI_BASE}/${GEMINI_MODEL}:generateContent`, {
+      system_instruction: { parts: [{ text: 'You keep Ghost\'s memory file on Discord users. Write plain facts in 2-4 short lines. No roleplay, no extra commentary.' }] },
+      contents: [{ role: 'user', parts: [{ text: `Old notes on ${username}: ${oldFacts}\nRecent things they said:\n${recent.map((t) => `- ${t}`).join('\n')}\nWhat should Ghost remember about this person? Include who they are, what they like, how they treat Ghost, and whether they were ever rude to Ghost.` }] }],
+      generationConfig: { maxOutputTokens: 200 },
+    });
+    const summary = extractText(data);
+    if (summary) await saveMemory(userId, username, summary.trim());
+  } catch (err) {
+    console.error('Memory summary failed:', err.message);
+  }
+}
+
+// Runs the summary at most once every MEMORY_SUMMARY_EVERY exchanges per user.
+// Fire-and-forget: callers do not await it.
+function maybeSummarizeMemory(userId, username) {
+  const count = (exchangeCount.get(userId) || 0) + 1;
+  exchangeCount.set(userId, count);
+  if (count % MEMORY_SUMMARY_EVERY !== 0) return;
+  summarizeMemory(userId, username);
+}
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 const MAX_HISTORY_EXCHANGES = 10; // per channel, user+bot pairs
@@ -221,14 +310,16 @@ async function handleQuestion(message) {
   }
   lastRequestAt.set(userId, now);
 
+  const memoryFacts = await getMemory(userId);
+  const memoryNote = memoryFacts ? `\nWhat you remember about ${username}: ${memoryFacts}` : '';
   let reply;
   try {
     // FlipMula gets roasted at random: ~60% of the time Ghost answers him
     // with a roast instead of a straight answer.
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
     const systemPrompt = roastRoll
-      ? `${SYSTEM_PROMPT} The person talking to you right now IS FlipMula, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
-      : undefined;
+      ? `${SYSTEM_PROMPT}${memoryNote} The person talking to you right now IS FlipMula, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
+      : (memoryNote ? `${SYSTEM_PROMPT}${memoryNote}` : undefined);
     reply = await askGemini(channelId, `${username}: ${clean}`, { systemPrompt });
   } catch (err) {
     console.error('AI error:', err.message);
@@ -241,6 +332,8 @@ async function handleQuestion(message) {
   }
   pushExchange(channelId, `${username}: ${clean}`, reply);
   await send(reply);
+  trackExchange(userId, clean);
+  maybeSummarizeMemory(userId, username);
 }
 
 // ---------- TEXT: /ask slash command ----------
@@ -259,9 +352,11 @@ async function handleAsk(interaction) {
   }
   lastRequestAt.set(userId, now);
 
+  const memoryFacts = await getMemory(userId);
+  const memoryNote = memoryFacts ? `\nWhat you remember about ${interaction.user.username}: ${memoryFacts}` : '';
   let reply;
   try {
-    reply = await askGemini(channelId, `${interaction.user.username}: ${question}`);
+    reply = await askGemini(channelId, `${interaction.user.username}: ${question}`, memoryNote ? { systemPrompt: `${SYSTEM_PROMPT}${memoryNote}` } : {});
   } catch (err) {
     console.error('AI error:', err.message);
     await interaction.editReply('Comms are down. Try again in a bit.');
@@ -273,6 +368,8 @@ async function handleAsk(interaction) {
   }
   pushExchange(channelId, `${interaction.user.username}: ${question}`, reply);
   await interaction.editReply(reply);
+  trackExchange(userId, question);
+  maybeSummarizeMemory(userId, interaction.user.username);
 }
 
 // ---------- VOICE: join / leave / listen ----------
@@ -424,12 +521,14 @@ async function stopListening(session, userId) {
   if (now - (lastRequestAt.get(userId) || 0) < RATE_LIMIT_MS) return;
   lastRequestAt.set(userId, now);
 
+  const memoryFacts = await getMemory(userId);
+  const memoryNote = memoryFacts ? ` What you remember about ${username}: ${memoryFacts}` : '';
   let reply;
   try {
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
     const systemPrompt = roastRoll
-      ? `${VOICE_SYSTEM_PROMPT} The person speaking right now IS FlipMula, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
-      : VOICE_SYSTEM_PROMPT;
+      ? `${VOICE_SYSTEM_PROMPT}${memoryNote} The person speaking right now IS FlipMula, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
+      : `${VOICE_SYSTEM_PROMPT}${memoryNote}`;
     reply = await askGemini(session.textChannelId, `${username} (voice): ${transcript}`, {
       systemPrompt,
       maxTokens: MAX_VOICE_TOKENS,
@@ -458,6 +557,8 @@ async function stopListening(session, userId) {
   } catch (err) {
     console.error('TTS error:', err.message);
   }
+  trackExchange(userId, transcript);
+  maybeSummarizeMemory(userId, username);
 }
 
 // Encode raw 16-bit mono PCM as a WAV so Gemini accepts it.
