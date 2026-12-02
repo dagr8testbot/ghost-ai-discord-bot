@@ -574,7 +574,7 @@ client.on('interactionCreate', async (interaction) => {
       return;
     }
 
-    if (isBotAlone(voiceChannel)) scheduleAloneCheck(interaction.guildId);
+    if (isBotAlone(voiceChannel)) scheduleAloneCheck(interaction.guildId);       /* Random spoken intro on join: voice only, never posted as text. */       const JOIN_INTROS = [         'What the fuck you want?',         'What these bitches want from a NIGGA?',         'What you ask? What you need from me?',         'The fuck you all staring at? Say something.',         "Yeah, I'm here. What the hell do you want?",         "Don't just sit there, bitch. Talk.",       ];       const introLine = JOIN_INTROS[Math.floor(Math.random() * JOIN_INTROS.length)];       speakText(introLine)         .then((introWav) => player.play(createAudioResource(Readable.from(introWav), { inputType: StreamType.Arbitrary })))         .catch((err) => console.error('Join intro TTS failed:', err.message));
     await interaction.reply(`On station in **${voiceChannel.name}**. Talk to me — I'll answer out loud.`);
     return;
   }
