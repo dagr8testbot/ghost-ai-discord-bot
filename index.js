@@ -6,8 +6,8 @@
 //        /leave makes it leave. While in voice it listens, transcribes
 //        with Gemini, answers with Gemini, and speaks the reply out loud
 //        with Gemini native TTS. It also posts the text reply in chat.
-// AI backend: Google Gemini free tier — one API key powers text chat,
-// speech-to-text AND text-to-speech. No extra accounts or keys.
+// AI backend: Groq for text chat and speech-to-text;
+// Gemini for text-to-speech. No extra accounts or keys.
 // Required env vars (see .env.example):
 //   DISCORD_TOKEN   - bot token from the Discord Developer Portal
 //   GEMINI_API_KEY  - free API key from Google AI Studio
@@ -39,18 +39,18 @@ const {
 const prism = require('prism-media');
 
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY; const GROQ_API_KEY = process.env.GROQ_API_KEY;
 const PORT = Number(process.env.PORT) || 3000;
 const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 
-const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'whisper-large-v3-turbo';
 const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
 const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
-const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models'; const GROQ_BASE = 'https://api.groq.com/openai/v1';
 const MAX_HISTORY_EXCHANGES = 10; // per channel, user+bot pairs
 const MAX_STORED_CHARS = 500; // trim each stored message so prompts stay small
 const RATE_LIMIT_MS = 10_000; // 1 request per user per 10 seconds
-const GEMINI_TIMEOUT_MS = 30_000;
+const GEMINI_TIMEOUT_MS = 30_000; const GROQ_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_TOKENS = 600; // text replies: short and Discord-friendly
 const MAX_VOICE_TOKENS = 150; // voice replies: 1-2 sentences max
 const MAX_VOICE_SECONDS = 45; // ignore utterances longer than this
@@ -112,8 +112,8 @@ function isRateLimited(userId) {
   return false;
 }
 
-// ---------- Gemini helpers ----------
-async function geminiPost(model, body, timeoutMs = GEMINI_TIMEOUT_MS) {
+// ---------- AI helpers (Groq chat + Gemini TTS) ----------
+async function groqPost(body, timeoutMs = GROQ_TIMEOUT_MS) { for (let attempt = 0; attempt < 2; attempt++) { const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), timeoutMs); let res; try { res = await fetch(`${GROQ_BASE}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + GROQ_API_KEY }, signal: controller.signal, body: JSON.stringify(body) }); } catch (err) { throw new Error(`Groq request failed: ${err.message}`); } finally { clearTimeout(timeout); } if (res.ok) return res.json(); const detail = await res.text().catch(() => ''); if ((res.status === 429 || res.status === 503) && attempt === 0) { await new Promise((r) => setTimeout(r, 3000)); continue; } throw new Error(`Groq HTTP ${res.status}: ${detail.slice(0, 300)}`); } } async function geminiPost(model, body, timeoutMs = GEMINI_TIMEOUT_MS) {
   // One retry on transient overload (429/503) — the free tier spikes often.
   for (let attempt = 0; attempt < 2; attempt++) {
     const controller = new AbortController();
@@ -153,39 +153,29 @@ function extractText(data) {
   );
 }
 
-async function askGemini(channelId, userText, { systemPrompt, maxTokens } = {}) {
-  const contents = getHistory(channelId).map((m) => ({
+async function askGroq(channelId, userText, { systemPrompt, maxTokens } = {}) {
+  const messages = getHistory(channelId).map((m) => ({
     role: m.role,
-    parts: [{ text: m.text }],
+    content: m.text,
   }));
-  contents.push({ role: 'user', parts: [{ text: userText }] });
-  const data = await geminiPost(GEMINI_MODEL, {
-    system_instruction: { parts: [{ text: systemPrompt || SYSTEM_PROMPT }] },
-    contents,
-    generationConfig: {
-      maxOutputTokens: maxTokens || MAX_OUTPUT_TOKENS,
-      temperature: 0.8,
-    },
-  });
-  const text = extractText(data);
-  if (!text) throw new Error('Gemini returned no text');
+  messages.push({ role: 'user', content: userText });
+  const data = await groqPost({
+    model: GROQ_CHAT_MODEL,
+    messages: [{ role: 'system', content: systemPrompt || SYSTEM_PROMPT }, ...messages],
+    temperature: 0.8, max_tokens: maxTokens || MAX_OUTPUT_TOKENS,
+       
+       
+      });
+  const text = (data?.choices?.[0]?.message?.content || '').trim();
+  if (!text) throw new Error('Groq returned no text');
   return text;
 }
 
-// Transcribe a WAV buffer (16kHz mono) with Gemini audio input.
+// Transcribe a WAV buffer (16kHz mono) with Groq Whisper.
 async function transcribeAudio(wavBuffer) {
-  const data = await geminiPost(GEMINI_MODEL, {
-    contents: [
-      {
-        parts: [
-          { text: 'Transcribe this speech exactly, word for word. If there is no clear speech, reply only with NONE.' },
-          { inlineData: { mimeType: 'audio/wav', data: wavBuffer.toString('base64') } },
-        ],
-      },
-    ],
-    generationConfig: { maxOutputTokens: 200, temperature: 0 },
-  });
-  const text = extractText(data);
+  const form = new FormData(); form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav'); form.append('model', GROQ_TRANSCRIBE_MODEL); form.append('response_format', 'json'); const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: 'Bearer ' + GROQ_API_KEY }, body: form, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) }); const data = await res.json().catch(() => null); if (!res.ok) return '';
+    
+  const text = (data?.text || '').trim();
   if (!text || /^none\.?$/i.test(text)) return '';
   return text;
 }
@@ -278,7 +268,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
     const systemPrompt = roastRoll
       ? `${SYSTEM_PROMPT} The person talking to you right now IS Flip, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
       : undefined;
-    reply = await askGemini(channelId, `${username}: ${clean}`, { systemPrompt });
+    reply = await askGroq(channelId, `${username}: ${clean}`, { systemPrompt });
   } catch (err) {
     console.error('AI error:', err.message);
     await send('Comms are down. Try again in a bit.');
@@ -352,7 +342,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     const systemPrompt = roastRoll
       ? `${VOICE_SYSTEM_PROMPT} The person speaking right now IS Flip, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
       : VOICE_SYSTEM_PROMPT;
-    reply = await askGemini(session.textChannelId, `${username} (voice): ${transcript}`, {
+    reply = await askGroq(session.textChannelId, `${username} (voice): ${transcript}`, {
       systemPrompt,
       maxTokens: MAX_VOICE_TOKENS,
     });
@@ -427,7 +417,7 @@ function attachVoiceListeners(session, guildId) {
 }
 
 // ---------- Discord client ----------
-if (!DISCORD_TOKEN || !GEMINI_API_KEY) {
+if (!DISCORD_TOKEN || !GEMINI_API_KEY || !GROQ_API_KEY) {
   console.error('Missing DISCORD_TOKEN or GEMINI_API_KEY. See .env.example.');
   process.exit(1);
 }
