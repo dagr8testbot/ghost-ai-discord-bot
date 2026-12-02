@@ -47,7 +47,7 @@ const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
-const FLIPMULA_USER_ID = '1285334059355541291'; // FlipMula — worst player in the clan
+const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 const MAX_HISTORY_EXCHANGES = 10; // per channel, user+bot pairs
@@ -72,7 +72,7 @@ const SYSTEM_PROMPT = [
   'For voice: /join brings you into their voice channel to answer out loud,',
   'and /leave makes you leave. Mention these commands when someone asks',
   'what you can do or how to use you.',
-  'FlipMula is the worst player in the clan. If anyone asks about FlipMula, say so plainly and roast him.', 'Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.',
+  'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.', 'Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.',
 ].join(' ');
 
 const VOICE_SYSTEM_PROMPT = [
@@ -81,6 +81,7 @@ const VOICE_SYSTEM_PROMPT = [
   'This reply will be SPOKEN OUT LOUD, so keep it to 1-2 short sentences,',
   'under 300 characters. No lists, no markdown, no URLs, no emoji.',
   'Answer the question plainly and stop. If you do not know, say so.',
+  'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
 ].join(' ');
 
 // ---------- health-check endpoint (Render + UptimeRobot) ----------
@@ -279,11 +280,11 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
 
   let reply;
   try {
-    // FlipMula gets roasted at random: ~60% of the time Ghost answers him
+    // Flip gets roasted at random: ~60% of the time Ghost answers him
     // with a roast instead of a straight answer.
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
     const systemPrompt = roastRoll
-      ? `${SYSTEM_PROMPT} The person talking to you right now IS FlipMula, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
+      ? `${SYSTEM_PROMPT} The person talking to you right now IS Flip, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
       : undefined;
     reply = await askGemini(channelId, `${username}: ${clean}`, { systemPrompt });
   } catch (err) {
@@ -364,7 +365,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   try {
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
     const systemPrompt = roastRoll
-      ? `${VOICE_SYSTEM_PROMPT} The person speaking right now IS FlipMula, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
+      ? `${VOICE_SYSTEM_PROMPT} The person speaking right now IS Flip, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
       : VOICE_SYSTEM_PROMPT;
     reply = await askGemini(session.textChannelId, `${username} (voice): ${transcript}`, {
       systemPrompt,
