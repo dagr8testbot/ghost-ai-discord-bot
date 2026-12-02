@@ -319,16 +319,17 @@ async function leaveVoice(guildId, reason) {
 }
 
 async function handleJoin(interaction) {
+  await interaction.deferReply();
+  
   const voiceChannel = interaction.member?.voice?.channel;
   if (!voiceChannel) {
-    await interaction.reply({ content: 'Get in a voice channel first, soldier.', ephemeral: true });
+    await interaction.followUp({ content: 'Get in a voice channel first, soldier.', ephemeral: true });
     return;
   }
   if (voiceSessions.has(interaction.guildId)) {
-    await interaction.reply({ content: 'Already on station. Use /leave first if you want me elsewhere.', ephemeral: true });
+    await interaction.followUp({ content: 'Already on station. Use /leave first if you want me elsewhere.', ephemeral: true });
     return;
   }
-  await interaction.deferReply();
   const connection = joinVoiceChannel({
     channelId: voiceChannel.id,
     guildId: interaction.guildId,
