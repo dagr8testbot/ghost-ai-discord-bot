@@ -45,9 +45,8 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const PORT = Number(process.env.PORT) || 3000;
 const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 
-const GEMINI_MODEL = 'gemini-3.5-flash-lite';
-const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
-const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
+const GEMINI_MODEL = 'gemini-3.5-flash';
+const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 const MAX_HISTORY_EXCHANGES = 10; // per channel, user+bot pairs
@@ -68,11 +67,6 @@ const SYSTEM_PROMPT = [
   'Keep replies short: under about 1200 characters. No markdown tables,',
   'no walls of text, no more than a couple of short paragraphs.',
   'If you do not know something, say so plainly instead of guessing.',
-  'How people use you: they @mention you in chat, or use the /ask command.',
-  'For voice: /join brings you into their voice channel to answer out loud,',
-  'and /leave makes you leave. Mention these commands when someone asks',
-  'what you can do or how to use you.',
-  'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.', 'Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.',
 ].join(' ');
 
 const VOICE_SYSTEM_PROMPT = [
@@ -81,7 +75,6 @@ const VOICE_SYSTEM_PROMPT = [
   'This reply will be SPOKEN OUT LOUD, so keep it to 1-2 short sentences,',
   'under 300 characters. No lists, no markdown, no URLs, no emoji.',
   'Answer the question plainly and stop. If you do not know, say so.',
-  'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
 ].join(' ');
 
 // ---------- health-check endpoint (Render + UptimeRobot) ----------
@@ -118,34 +111,29 @@ function isRateLimited(userId) {
 
 // ---------- Gemini helpers ----------
 async function geminiPost(model, body, timeoutMs = GEMINI_TIMEOUT_MS) {
-  // One retry on transient overload (429/503) — the free tier spikes often.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-    let res;
-    try {
-      res = await fetch(
-        `${GEMINI_BASE}/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify(body),
-        },
-      );
-    } catch (err) {
-      throw new Error(`Gemini request failed: ${err.message}`);
-    } finally {
-      clearTimeout(timeout);
-    }
-    if (res.ok) return res.json();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  let res;
+  try {
+    res = await fetch(
+      `${GEMINI_BASE}/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify(body),
+      },
+    );
+  } catch (err) {
+    throw new Error(`Gemini request failed: ${err.message}`);
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    if ((res.status === 429 || res.status === 503) && attempt === 0) {
-      await new Promise((r) => setTimeout(r, 3000));
-      continue;
-    }
     throw new Error(`Gemini HTTP ${res.status}: ${detail.slice(0, 300)}`);
   }
+  return res.json();
 }
 
 function extractText(data) {
@@ -199,7 +187,7 @@ async function transcribeAudio(wavBuffer) {
 // Text -> speech with Gemini native TTS. Returns a WAV buffer (24kHz mono PCM).
 async function speakText(text) {
   const data = await geminiPost(GEMINI_TTS_MODEL, {
-    contents: [{ parts: [{ text: `${text}` }] }],
+    contents: [{ parts: [{ text: `Say exactly this: ${text}` }] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: {
@@ -280,13 +268,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
 
   let reply;
   try {
-    // Flip gets roasted at random: ~60% of the time Ghost answers him
-    // with a roast instead of a straight answer.
-    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
-    const systemPrompt = roastRoll
-      ? `${SYSTEM_PROMPT} The person talking to you right now IS Flip, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
-      : undefined;
-    reply = await askGemini(channelId, `${username}: ${clean}`, { systemPrompt });
+    reply = await askGemini(channelId, `${username}: ${clean}`);
   } catch (err) {
     console.error('AI error:', err.message);
     await send('Comms are down. Try again in a bit.');
@@ -363,12 +345,8 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
 
   let reply;
   try {
-    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
-    const systemPrompt = roastRoll
-      ? `${VOICE_SYSTEM_PROMPT} The person speaking right now IS Flip, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
-      : VOICE_SYSTEM_PROMPT;
     reply = await askGemini(session.textChannelId, `${username} (voice): ${transcript}`, {
-      systemPrompt,
+      systemPrompt: VOICE_SYSTEM_PROMPT,
       maxTokens: MAX_VOICE_TOKENS,
     });
   } catch (err) {
@@ -379,21 +357,24 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   pushHistory(session.textChannelId, 'user', `${username} (voice): ${transcript}`);
   pushHistory(session.textChannelId, 'model', reply);
 
+  // Post the text reply so people can read it too.
+  if (textChannel?.isTextBased()) {
+    for (const chunk of splitReply(reply)) {
+      await textChannel.send(chunk).catch(() => {});
+    }
+  }
+
   // Speak it out loud. If TTS fails, the text reply above still stands.
   try {
     const wavBuffer = await speakText(reply);
-    const resource = createAudioResource(Readable.from([wavBuffer]), {
+    const resource = createAudioResource(Readable.from(wavBuffer), {
       inputType: StreamType.Arbitrary, // ffmpeg transcodes the WAV to Opus
     });
-    session.player.once(AudioPlayerStatus.Idle, () => 
-      {  session.player.stop();  resource.destroy();
-      });
     session.player.play(resource);
   } catch (err) {
     console.error('TTS error:', err.message);
   }
 }
-
 
 function attachVoiceListeners(session, guildId) {
   const { connection, player } = session;
@@ -579,7 +560,7 @@ client.on('interactionCreate', async (interaction) => {
       return;
     }
 
-    if (isBotAlone(voiceChannel)) scheduleAloneCheck(interaction.guildId);       /* Random spoken intro on join: voice only, never posted as text. */       const JOIN_INTROS = [         'What the fuck you want?',         'What these bitches want from a NIGGA?',         'What you ask? What you need from me?',         'The fuck you all staring at? Say something.',         "Yeah, I'm here. What the hell do you want?",         "Don't just sit there, bitch. Talk.",       ];       const introLine = JOIN_INTROS[Math.floor(Math.random() * JOIN_INTROS.length)];       speakText(introLine)         .then((introWav) => player.play(createAudioResource(Readable.from(introWav), { inputType: StreamType.Arbitrary })))         .catch((err) => console.error('Join intro TTS failed:', err.message));
+    if (isBotAlone(voiceChannel)) scheduleAloneCheck(interaction.guildId);
     await interaction.reply(`On station in **${voiceChannel.name}**. Talk to me — I'll answer out loud.`);
     return;
   }
