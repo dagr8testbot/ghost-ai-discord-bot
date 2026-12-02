@@ -44,7 +44,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
-const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
 const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const MAX_HISTORY_EXCHANGES = 10; // per channel, user+bot pairs
