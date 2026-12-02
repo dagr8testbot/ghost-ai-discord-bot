@@ -67,6 +67,10 @@ const SYSTEM_PROMPT = [
   'Keep replies short: under about 1200 characters. No markdown tables,',
   'no walls of text, no more than a couple of short paragraphs.',
   'If you do not know something, say so plainly instead of guessing.',
+  'How people use you: they @mention you in chat, or use the /ask command.',
+  'For voice: /join brings you into their voice channel to answer out loud,',
+  'and /leave makes you leave. Mention these commands when someone asks',
+  'what you can do or how to use you.',
 ].join(' ');
 
 const VOICE_SYSTEM_PROMPT = [
