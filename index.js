@@ -45,7 +45,7 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const PORT = Number(process.env.PORT) || 3000;
 const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash';
 const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
@@ -111,34 +111,29 @@ function isRateLimited(userId) {
 
 // ---------- Gemini helpers ----------
 async function geminiPost(model, body, timeoutMs = GEMINI_TIMEOUT_MS) {
-  // One retry on transient overload (429/503) — the free tier spikes often.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-    let res;
-    try {
-      res = await fetch(
-        `${GEMINI_BASE}/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify(body),
-        },
-      );
-    } catch (err) {
-      throw new Error(`Gemini request failed: ${err.message}`);
-    } finally {
-      clearTimeout(timeout);
-    }
-    if (res.ok) return res.json();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  let res;
+  try {
+    res = await fetch(
+      `${GEMINI_BASE}/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify(body),
+      },
+    );
+  } catch (err) {
+    throw new Error(`Gemini request failed: ${err.message}`);
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    if ((res.status === 429 || res.status === 503) && attempt === 0) {
-      await new Promise((r) => setTimeout(r, 3000));
-      continue;
-    }
     throw new Error(`Gemini HTTP ${res.status}: ${detail.slice(0, 300)}`);
   }
+  return res.json();
 }
 
 function extractText(data) {
