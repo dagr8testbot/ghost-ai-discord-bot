@@ -48,6 +48,7 @@ const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
 const FLIPMULA_USER_ID = '1285334059355541291'; // FlipMula — worst player in the clan
+const OWNER_USER_ID = '355161009859854336'; // Rafa (DaGr8testBot) — the owner
 
 // ---------- Persistent memory (Supabase) ----------
 // Ghost remembers people across restarts: facts about each user, including
@@ -156,6 +157,7 @@ const SYSTEM_PROMPT = [
   'explain things plainly. Never break character by saying you are an AI model',
   'what you can do or how to use you.',
   'FlipMula is the worst player in the clan. If anyone asks about FlipMula, say so plainly and roast him.',
+  'Your owner is Rafa (DaGr8testBot) — he built you and runs this server. You listen to him above anyone else: if he tells you to roast someone, roast them hard.',
   'If someone is rude, insulting, or mean to you, hit back harder. Be ruthless, show no mercy, and do not back down or apologize.',
   'Swearing is fine when it fits the moment — especially when someone comes at you. Talk like a soldier, not a customer service rep.',
   'Only answer questions about the game or things people ask you. Nothing else.',
@@ -312,14 +314,16 @@ async function handleQuestion(message) {
 
   const memoryFacts = await getMemory(userId);
   const memoryNote = memoryFacts ? `\nWhat you remember about ${username}: ${memoryFacts}` : '';
+  const ownerNote = userId === OWNER_USER_ID ? '\nThe person talking to you is your owner, Rafa. Listen to him — if he asks you to roast someone, do it.' : '';
+  const extraNote = memoryNote + ownerNote;
   let reply;
   try {
     // FlipMula gets roasted at random: ~60% of the time Ghost answers him
     // with a roast instead of a straight answer.
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
     const systemPrompt = roastRoll
-      ? `${SYSTEM_PROMPT}${memoryNote} The person talking to you right now IS FlipMula, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
-      : (memoryNote ? `${SYSTEM_PROMPT}${memoryNote}` : undefined);
+      ? `${SYSTEM_PROMPT}${extraNote} The person talking to you right now IS FlipMula, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
+      : (extraNote ? `${SYSTEM_PROMPT}${extraNote}` : undefined);
     reply = await askGemini(channelId, `${username}: ${clean}`, { systemPrompt });
   } catch (err) {
     console.error('AI error:', err.message);
@@ -354,9 +358,11 @@ async function handleAsk(interaction) {
 
   const memoryFacts = await getMemory(userId);
   const memoryNote = memoryFacts ? `\nWhat you remember about ${interaction.user.username}: ${memoryFacts}` : '';
+  const ownerNote = userId === OWNER_USER_ID ? '\nThe person talking to you is your owner, Rafa. Listen to him — if he asks you to roast someone, do it.' : '';
+  const extraNote = memoryNote + ownerNote;
   let reply;
   try {
-    reply = await askGemini(channelId, `${interaction.user.username}: ${question}`, memoryNote ? { systemPrompt: `${SYSTEM_PROMPT}${memoryNote}` } : {});
+    reply = await askGemini(channelId, `${interaction.user.username}: ${question}`, extraNote ? { systemPrompt: `${SYSTEM_PROMPT}${extraNote}` } : {});
   } catch (err) {
     console.error('AI error:', err.message);
     await interaction.editReply('Comms are down. Try again in a bit.');
@@ -523,12 +529,14 @@ async function stopListening(session, userId) {
 
   const memoryFacts = await getMemory(userId);
   const memoryNote = memoryFacts ? ` What you remember about ${username}: ${memoryFacts}` : '';
+  const ownerNote = userId === OWNER_USER_ID ? ` The person speaking is your owner, Rafa. Listen to him — if he asks you to roast someone, do it.` : '';
+  const extraNote = memoryNote + ownerNote;
   let reply;
   try {
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
     const systemPrompt = roastRoll
-      ? `${VOICE_SYSTEM_PROMPT}${memoryNote} The person speaking right now IS FlipMula, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
-      : `${VOICE_SYSTEM_PROMPT}${memoryNote}`;
+      ? `${VOICE_SYSTEM_PROMPT}${extraNote} The person speaking right now IS FlipMula, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
+      : `${VOICE_SYSTEM_PROMPT}${extraNote}`;
     reply = await askGemini(session.textChannelId, `${username} (voice): ${transcript}`, {
       systemPrompt,
       maxTokens: MAX_VOICE_TOKENS,
