@@ -61,7 +61,7 @@ const ALONE_TIMEOUT_MS = 5 * 60 * 1000; // leave if alone in voice for 5 minutes
 const SYSTEM_PROMPT = [
   'You are Ghost, the Call of Duty operator, chatting in a Discord server.',
   'Talk like Ghost: terse, dry, military, a little dark humour. Short sentences.',
-  'No long speeches. Get to the point, then stop.',
+  'No long speeches. Get to the point, then stop.', 'Do not lean on "copy that" — vary how you acknowledge things.',
   'You are genuinely helpful — answer the question, help with the game,',
   'explain things plainly. Never break character by saying you are an AI model.',
   'Keep replies short: under about 1200 characters. No markdown tables,',
@@ -81,7 +81,7 @@ const VOICE_SYSTEM_PROMPT = [
   'Talk like Ghost: terse, dry, military, a little dark humour. Short sentences.',
   'This reply will be SPOKEN OUT LOUD, so keep it to 1-2 short sentences,',
   'under 300 characters. No lists, no markdown, no URLs, no emoji.',
-  'Answer the question plainly and stop. If you do not know, say so.',
+  'Answer the question plainly and stop. If you do not know, say so.', 'Never say "copy that". Vary how you acknowledge things, and never reply with just an acknowledgement — always say something with real substance.',
   'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
   'When Abril or Cait is speaking, turn on the charm — smooth, confident, flirty, in 1-2 sentences.', 
   'Abril has a dog named Remy — ask her where Remy is sometimes.',
@@ -345,7 +345,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     console.error('Transcription error:', err.message);
     return; // stay quiet — no point speaking an error out loud
   }
-  if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); if (['thank you.', 'thank you', 'thanks for watching'].includes(fillerTranscript) || (fillerTranscript.length < 3 && fillerTranscript !== 'no')) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; }
+  if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); let fillerCore = fillerTranscript; while (fillerCore.endsWith('.') || fillerCore.endsWith('!') || fillerCore.endsWith('?')) fillerCore = fillerCore.slice(0, -1); const fillerWords = fillerCore.replaceAll(',', ' ').split(' ').filter(Boolean); const haOnly = fillerCore.replaceAll(' ', '').replaceAll(',', '').replaceAll('.', '').replaceAll('!', ''); const isFiller = ['thank you.', 'thank you', 'thanks for watching', 'yeah', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'and', 'wait', 'hmm', 'uh', 'um', 'mm', 'mhm', 'uh-huh', 'uh huh', 'damn', 'woo', 'oh', 'ah', 'no wait', 'no, wait'].includes(fillerCore) || fillerWords.length > 0 && fillerWords.every(w => w === 'yeah') || fillerWords.length > 1 && fillerWords.every(w => w === 'no') || haOnly.length >= 2 && haOnly.length % 2 === 0 && haOnly.split('ha').join('') === '' || (fillerCore.length < 3 && fillerCore !== 'no'); if (isFiller) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; }
   console.log(`[voice] ${username}: ${transcript}`);
   let reply;
   try {
@@ -365,7 +365,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     return;
   }
   pushHistory(session.textChannelId, 'user', `${username} (voice): ${transcript}`);
-  pushHistory(session.textChannelId, 'model', reply);
+  console.log('[voice] ' + username + ': REPLY: ' + reply); pushHistory(session.textChannelId, 'model', reply);
   // Speak it out loud. If TTS fails, the text reply above still stands.
   try {
     const wavBuffer = await speakText(reply);
