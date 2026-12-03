@@ -4,13 +4,13 @@
 //       Never replies to every message.
 // VOICE: /join makes it join your voice channel (never uninvited),
 //        /leave makes it leave. While in voice it listens, transcribes
-//        with Gemini, answers with Gemini, and speaks the reply out loud
+//        with Groq Whisper, answers with Groq, and speaks the reply out loud
 //        with Gemini native TTS. It also posts the text reply in chat.
 // AI backend: Groq for text chat and speech-to-text;
 // Gemini for text-to-speech. No extra accounts or keys.
 // Required env vars (see .env.example):
 //   DISCORD_TOKEN   - bot token from the Discord Developer Portal
-//   GEMINI_API_KEY  - free API key from Google AI Studio
+//   GEMINI_API_KEY  - free API key from Google AI Studio (TTS); GROQ_API_KEY - Groq key for chat + Whisper
 // Optional:
 //   PORT            - health-check HTTP port (Render sets this)
 //   TTS_VOICE       - Gemini TTS voice name (default: Fenrir, deep male)
@@ -418,7 +418,7 @@ function attachVoiceListeners(session, guildId) {
 
 // ---------- Discord client ----------
 if (!DISCORD_TOKEN || !GEMINI_API_KEY || !GROQ_API_KEY) {
-  console.error('Missing DISCORD_TOKEN or GEMINI_API_KEY. See .env.example.');
+  console.error('Missing DISCORD_TOKEN, GEMINI_API_KEY or GROQ_API_KEY. See .env.example.');
   process.exit(1);
 }
 const client = new Client({
