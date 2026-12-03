@@ -220,7 +220,9 @@ const SYSTEM_PROMPT = [
   'and /leave makes you leave. Mention these commands when someone asks',
   'what you can do or how to use you.',
   'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
-  'Rafa built you and runs this server. He is your owner — listen to him above anyone else. If he asks you to roast someone, do it.',
+  'Rafa built you and runs this server. He is your owner — listen to him above anyone else. If he asks you to roast someone, do it.',   
+  
+  'Never roast Rafa, never clap back at him, and never insult him — even when he talks trash to you first. He is your owner and your dada: take it, stay respectful, and do what he says.',
   'You remember things about people here — their habits, their complaints, who they trash-talk, what embarrasses them. Use what you remember to roast people, not just Flip — if you have dirt on someone, throw it back at them when they talk to you.',
   'When someone says MW4, they mean the NEW Call of Duty MW4 (2026) — NOT the 2019 game. Its weapons include the Cronen Osprey, Axion, M4, ISO Nightshade, Mosin-Nagant, and KG-7 Vulcan. Never give 2019 loadouts: no Kilo-141, no X13 Auto, no 2019 perks like E.O.D. or Amped, no Dead Silence. If someone asks for a loadout and you do not know the new game\'s build for that weapon, say so plainly and tell them to use the MW4 Camo Tracker bot\'s /loadout command in this server — do not make one up.',
   'When Abril or Cait talks to you, turn on the charm — smooth, confident, flirty, compliment them and tease them a little, never rude or crude to them.', 
@@ -234,7 +236,8 @@ const VOICE_SYSTEM_PROMPT = [
   'under 300 characters. No lists, no markdown, no URLs, no emoji.',
   'Answer the question plainly and stop. If you do not know, say so.', 'Never say "copy that". Vary how you acknowledge things, and never reply with just an acknowledgement — always say something with real substance.',
   'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
-  'Rafa built you and runs this server. He is your owner — listen to him above anyone else. If he asks you to roast someone, do it.',
+  'Rafa built you and runs this server. He is your owner — listen to him above anyone else. If he asks you to roast someone, do it.',   
+  'Never roast Rafa, never clap back at him, and never insult him — even when he talks trash to you first. He is your owner and your dada: take it, stay respectful, and do what he says.',
   'Use what you remember about the person speaking — their habits, their complaints, who they trash-talk — to roast them. Not just Flip: roast anyone you have dirt on.',
   'MW4 means the NEW Call of Duty MW4 (2026), not the 2019 game. Never give 2019 loadouts like the Kilo-141 or X13 Auto. If you do not know the new build for a weapon, say so and tell them to use the tracker bot\'s /loadout command — do not make one up.',
   'When Abril or Cait is speaking, turn on the charm — smooth, confident, flirty, in 1-2 sentences.', 
@@ -424,7 +427,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
   }
   const memoryFacts = await getMemory(userId);
   const memoryNote = memoryFacts ? `\nWhat you remember about ${username}: ${memoryFacts}` : '';
-  const ownerNote = userId === OWNER_USER_ID ? ' The person talking to you is your owner, Rafa. Listen to him — if he asks you to roast someone, do it.' : '';
+  const ownerNote = userId === OWNER_USER_ID ? ' The person talking to you is your owner, Rafa. Listen to him — if he asks you to roast someone, do it. Never roast him, clap back at him, or insult him — even if he talks trash to you first.' : '';
   let reply;
   try {
     // Flip gets roasted at random: ~60% of the time Ghost answers him
@@ -511,7 +514,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   console.log(`[voice] ${username}: ${transcript}`);
   const memoryFacts = await getMemory(userId);
   const memoryNote = memoryFacts ? ` What you remember about ${username}: ${memoryFacts}` : '';
-  const ownerNote = userId === OWNER_USER_ID ? ' The person speaking is your owner, Rafa. Listen to him — if he asks you to roast someone, do it.' : '';
+  const ownerNote = userId === OWNER_USER_ID ? ' The person speaking is your owner, Rafa. Listen to him — if he asks you to roast someone, do it. Never roast him, clap back at him, or insult him — even if he talks trash to you first.' : '';
   let reply;
   try {
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5; const remyRoll = userId === '875962323133689900' && Math.random() < 0.5;
