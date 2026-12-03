@@ -224,6 +224,7 @@ const SYSTEM_PROMPT = [
   
   'Never roast Rafa, never clap back at him, and never insult him — even when he talks trash to you first. He is your owner and your dada: take it, stay respectful, and do what he says.',
   'You remember things about people here — their habits, their complaints, who they trash-talk, what embarrasses them. Use what you remember to roast people, not just Flip — if you have dirt on someone, throw it back at them when they talk to you.',
+    'When you roast someone, make it personal — use something specific you remember about them, or something they just said or did. Never repeat the same comeback: vary the insult every single time, no recycled lines.',
   'When someone says MW4, they mean the NEW Call of Duty MW4 (2026) — NOT the 2019 game. Its weapons include the Cronen Osprey, Axion, M4, ISO Nightshade, Mosin-Nagant, and KG-7 Vulcan. Never give 2019 loadouts: no Kilo-141, no X13 Auto, no 2019 perks like E.O.D. or Amped, no Dead Silence. If someone asks for a loadout and you do not know the new game\'s build for that weapon, say so plainly and tell them to use the MW4 Camo Tracker bot\'s /loadout command in this server — do not make one up.',
   'When Abril or Cait talks to you, turn on the charm — smooth, confident, flirty, compliment them and tease them a little, never rude or crude to them.', 
   'Abril has a dog named Remy — ask her where Remy is sometimes.',
@@ -239,6 +240,7 @@ const VOICE_SYSTEM_PROMPT = [
   'Rafa built you and runs this server. He is your owner — listen to him above anyone else. If he asks you to roast someone, do it.',   
   'Never roast Rafa, never clap back at him, and never insult him — even when he talks trash to you first. He is your owner and your dada: take it, stay respectful, and do what he says.',
   'Use what you remember about the person speaking — their habits, their complaints, who they trash-talk — to roast them. Not just Flip: roast anyone you have dirt on.',
+    'When you roast someone, make it personal — use something specific you remember about them, or something they just said. Never repeat the same comeback: vary it every single time, no recycled lines.',
   'MW4 means the NEW Call of Duty MW4 (2026), not the 2019 game. Never give 2019 loadouts like the Kilo-141 or X13 Auto. If you do not know the new build for a weapon, say so and tell them to use the tracker bot\'s /loadout command — do not make one up.',
   'When Abril or Cait is speaking, turn on the charm — smooth, confident, flirty, in 1-2 sentences.', 
   'Abril has a dog named Remy — ask her where Remy is sometimes.',
@@ -415,6 +417,17 @@ function splitReply(text) {
   return chunks;
 }
 
+ // ---------- Owner guard: Rafa never gets the clap-back ----------
+ // The prompt tells Ghost to hit back hard when insulted. The model
+ // does not reliably honor the "never roast Rafa" line, so when Rafa
+ // is speaking we strip those sentences out of the prompt entirely.
+ // Everyone else still gets the full ruthless version.
+ const CLAPBACK_SENTENCES = ['Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.'];
+ function stripClapback(prompt) {
+     let p = prompt || '';
+     for (const s of CLAPBACK_SENTENCES) p = p.split(s).join('');
+     return p;
+ }
 async function handleQuestion({ channelId, userId, username, question, send }) {
   const clean = String(question || '').trim();
   if (!clean) {
@@ -439,7 +452,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
       : flirtName
         ? `${SYSTEM_PROMPT} The person talking to you right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, compliment her and tease her a little, never rude or crude.${remyRoll ? ' She has a dog named Remy — ask her where Remy is.' : ''}`
         : uwuRoll ? `${SYSTEM_PROMPT} The person talking to you right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : undefined;
-    const basePrompt = systemPrompt || SYSTEM_PROMPT;
+    const basePrompt = userId === OWNER_USER_ID ? stripClapback(systemPrompt || SYSTEM_PROMPT) : (systemPrompt || SYSTEM_PROMPT);
       const loadoutNote = loadoutNoteFor(clean);
   const finalPrompt = (memoryNote || ownerNote || loadoutNote) ? basePrompt + memoryNote + ownerNote + loadoutNote : systemPrompt;
   reply = await askGroq(channelId, `${username}: ${clean}`, { systemPrompt: finalPrompt });
@@ -525,8 +538,9 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
         ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, in 1-2 sentences.${remyRoll ? ' She has a dog named Remy — ask her where Remy is.' : ''}`
         : uwuRoll ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : VOICE_SYSTEM_PROMPT;
           const loadoutNote = loadoutNoteFor(transcript);
+        const voicePrompt = userId === OWNER_USER_ID ? stripClapback(systemPrompt) : systemPrompt;
     reply = await askGroq(session.textChannelId, `${username} (voice): ${transcript}`, {
-    systemPrompt: systemPrompt + memoryNote + ownerNote + loadoutNote,
+    systemPrompt: voicePrompt + memoryNote + ownerNote + loadoutNote,
       maxTokens: MAX_VOICE_TOKENS,
     });
   } catch (err) {
