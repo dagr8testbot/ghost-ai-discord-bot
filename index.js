@@ -85,7 +85,7 @@ async function sbRequest(path, method, body) {
     console.error('Supabase request failed:', err.message);
     return null;
   }
-
+}
 
 async function getMemory(userId) {
   if (memoryCache.has(userId)) return memoryCache.get(userId).facts;
