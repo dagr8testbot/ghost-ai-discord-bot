@@ -155,6 +155,55 @@ const MAX_VOICE_TOKENS = 300; // voice replies: 1-2 sentences max
 const MAX_VOICE_SECONDS = 45; // ignore utterances longer than this
 const ALONE_TIMEOUT_MS = 5 * 60 * 1000; // leave if alone in voice for 5 minutes
 
+// ---------- MW4 loadouts (WZStats, via the tracker baseline) ----------
+// loadouts.json holds the tracker's 59 best builds (30 MP + 29 Warzone).
+// Ghost looks a weapon up when someone asks for a loadout and answers
+// from these exact builds instead of guessing. If the file is missing
+// the bot still works — it just falls back to saying it doesn't know.
+let LOADOUTS = [];
+try {
+    LOADOUTS = require('./loadouts.json').weapons || [];
+} catch (err) {
+    console.error('Loadouts file missing or bad:', err.message);
+}
+const META_WEAPONS = [...new Set(LOADOUTS.filter((w) => (w.mp && w.mp.tier === 'META') || (w.wz && w.wz.tier === 'META')).map((w) => w.name))];
+
+const LOADOUT_INTENT = ['loadout', 'build', 'attachment', 'setup', 'class', 'meta'];
+function nameMatches(q, n) {
+    if (!n) return false;
+    if (n.length <= 3) return new RegExp(`\\b${n.replace(/[.*+?^${}()|[\\]/g, '\\$&')}\\b`).test(q);
+    return q.includes(n);
+}
+function findLoadout(text) {
+    const q = String(text || '').toLowerCase();
+    if (!LOADOUT_INTENT.some((w) => q.includes(w))) return null;
+    let best = null;
+    for (const w of LOADOUTS) {
+          const names = [w.name.toLowerCase(), w.id, ...(w.aliases || [])];
+          for (const n of names) {
+                  if (nameMatches(q, String(n).toLowerCase()) && (!best || String(n).length > best.len)) best = { weapon: w, len: String(n).length };
+          }
+    }
+  return best ? best.weapon : null;
+}
+function formatBuild(weapon, mode) {
+    const b = mode === 'wz' ? weapon.wz : weapon.mp;
+    if (!b) return '';
+    const parts = Object.entries(b.attachments).map(([slot, name]) => `${slot}: ${name}`);
+    return `${weapon.name} ${mode === 'wz' ? 'Warzone' : 'Multiplayer'} (${b.build}, ${b.tier}${b.rank ? ' #' + b.rank : ''}${b.apex ? ', apex ' + b.apex : ''}): ${parts.join(', ')}`;
+}
+function loadoutNoteFor(text) {
+    const w = findLoadout(text);
+    if (w) {
+          const builds = [formatBuild(w, 'mp'), formatBuild(w, 'wz')].filter(Boolean).join(' ');
+          return `\nUse these exact WZStats builds from the tracker — do not change them or invent others. ${builds}`;
+    }
+    const q = String(text || '').toLowerCase();
+    if (LOADOUT_INTENT.some((x) => q.includes(x))) {
+          return `\nThe current META weapons are: ${META_WEAPONS.join(', ')}. If they ask about one of those, use its tracker build; if they ask about another weapon and you do not know its build, say so and point them to the MW4 Camo Tracker bot's /loadout command.`;
+    }
+    return '';
+}
 const SYSTEM_PROMPT = [
   'You are Ghost, the Call of Duty operator, chatting in a Discord server.',
   'Talk like Ghost: terse, dry, military, a little dark humour. Short sentences.',
@@ -386,7 +435,8 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
         ? `${SYSTEM_PROMPT} The person talking to you right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, compliment her and tease her a little, never rude or crude.${remyRoll ? ' She has a dog named Remy — ask her where Remy is.' : ''}`
         : uwuRoll ? `${SYSTEM_PROMPT} The person talking to you right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : undefined;
     const basePrompt = systemPrompt || SYSTEM_PROMPT;
-  const finalPrompt = (memoryNote || ownerNote) ? basePrompt + memoryNote + ownerNote : systemPrompt;
+      const loadoutNote = loadoutNoteFor(clean);
+  const finalPrompt = (memoryNote || ownerNote || loadoutNote) ? basePrompt + memoryNote + ownerNote + loadoutNote : systemPrompt;
   reply = await askGroq(channelId, `${username}: ${clean}`, { systemPrompt: finalPrompt });
   } catch (err) {
     console.error('AI error:', err.message);
@@ -469,8 +519,9 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
       : flirtName
         ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, in 1-2 sentences.${remyRoll ? ' She has a dog named Remy — ask her where Remy is.' : ''}`
         : uwuRoll ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : VOICE_SYSTEM_PROMPT;
+          const loadoutNote = loadoutNoteFor(transcript);
     reply = await askGroq(session.textChannelId, `${username} (voice): ${transcript}`, {
-      systemPrompt: systemPrompt + memoryNote + ownerNote,
+    systemPrompt: systemPrompt + memoryNote + ownerNote + loadoutNote,
       maxTokens: MAX_VOICE_TOKENS,
     });
   } catch (err) {
