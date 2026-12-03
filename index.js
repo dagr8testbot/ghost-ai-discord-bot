@@ -332,10 +332,6 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   if (seconds > MAX_VOICE_SECONDS) return; // too long — ignore
   // Don't talk over the bot, and don't let one person spam it.
   if (session.player.state.status === AudioPlayerStatus.Playing) return;
-  if (isRateLimited(userId)) {
-    console.log(`Voice rate limit hit for ${username}`);
-    return;
-  }
   const textChannel = await client.channels.fetch(session.textChannelId).catch(() => null);
   let transcript;
   try {
@@ -346,6 +342,10 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     return; // stay quiet — no point speaking an error out loud
   }
   if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); let fillerCore = fillerTranscript; while (fillerCore.endsWith('.') || fillerCore.endsWith('!') || fillerCore.endsWith('?')) fillerCore = fillerCore.slice(0, -1); const fillerWords = fillerCore.replaceAll(',', ' ').split(' ').filter(Boolean); const haOnly = fillerCore.replaceAll(' ', '').replaceAll(',', '').replaceAll('.', '').replaceAll('!', ''); const isFiller = ['thank you.', 'thank you', 'thanks for watching', 'yeah', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'and', 'wait', 'hmm', 'uh', 'um', 'mm', 'mhm', 'uh-huh', 'uh huh', 'damn', 'woo', 'oh', 'ah', 'no wait', 'no, wait'].includes(fillerCore) || fillerWords.length > 0 && fillerWords.every(w => w === 'yeah') || fillerWords.length > 1 && fillerWords.every(w => w === 'no') || haOnly.length >= 2 && haOnly.length % 2 === 0 && haOnly.split('ha').join('') === '' || (fillerCore.length < 3 && fillerCore !== 'no'); if (isFiller) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; } if (!/\bghost\b/i.test(transcript)) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); return; }
+    if (isRateLimited(userId)) {
+      console.log(`Voice rate limit hit for ${username}`);
+      return;
+    }
   console.log(`[voice] ${username}: ${transcript}`);
   let reply;
   try {
