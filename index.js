@@ -46,6 +46,103 @@ const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'whisper-large-v3-turbo';
 const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
 const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
+const OWNER_USER_ID = '355161009859854336'; // Rafa — built Ghost, runs the server
+
+// ---------- Persistent memory (Supabase) ----------
+// Ghost remembers people across restarts: facts about each user, including
+// who was rude to it (grudges) and habits worth roasting them for.
+// Learned from direct exchanges AND from overheard voice chatter.
+// Stored in the mw4-camo-tracker Supabase project, table ghost_memories.
+// If the env vars are missing, memory is silently off — the bot still
+// works, it just forgets on restart.
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
+const MEMORY_SUMMARY_EVERY = 5; // summarize a user after every 5 tracked utterances
+
+const memoryCache = new Map(); // userId -> { facts, username }
+const recentByUser = new Map(); // userId -> [last few user texts]
+const exchangeCount = new Map(); // userId -> tracked utterances since last summary
+
+async function sbRequest(path, method, body) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      method,
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      console.error('Supabase error:', res.status, (await res.text().catch(() => '')).slice(0, 200));
+      return null;
+    }
+    return await res.json().catch(() => null);
+  } catch (err) {
+    console.error('Supabase request failed:', err.message);
+    return null;
+  }
+
+
+async function getMemory(userId) {
+  if (memoryCache.has(userId)) return memoryCache.get(userId).facts;
+  const rows = await sbRequest(`ghost_memories?user_id=eq.${encodeURIComponent(userId)}&select=facts,username`, 'GET');
+  const facts = rows && rows[0] ? rows[0].facts || '' : '';
+  const username = rows && rows[0] ? rows[0].username || '' : '';
+  memoryCache.set(userId, { facts, username });
+  return facts;
+}
+
+  async function saveMemory(userId, username, facts) {
+    memoryCache.set(userId, { facts, username });
+    await sbRequest('ghost_memories?on_conflict=user_id', 'POST', {
+      user_id: userId,
+      username,
+      facts,
+      updated_at: new Date().toISOString(),
+    });
+  }
+
+  function trackExchange(userId, userText) {
+    const list = recentByUser.get(userId) || [];
+    list.push(String(userText || '').slice(0, 300));
+    if (list.length > MEMORY_SUMMARY_EVERY) list.shift();
+    recentByUser.set(userId, list);
+  }
+
+  async function summarizeMemory(userId, username) {
+    const recent = recentByUser.get(userId) || [];
+    if (!recent.length) return;
+    const oldFacts = (memoryCache.get(userId) || {}).facts || 'Nothing yet.';
+    try {
+      const data = await groqPost({
+        model: GROQ_CHAT_MODEL,
+        messages: [
+          { role: 'system', content: 'You keep Ghost\'s memory file on Discord users. Write plain facts in 2-4 short lines. Include who they are, what they like, how they treat Ghost, whether they were ever rude to Ghost, and habits worth roasting them for — like if they complain all the time, trash-talk other people, or brag. No roleplay, no extra commentary.' },
+          { role: 'user', content: `Old notes on ${username}: ${oldFacts}\nRecent things they said:\n${recent.map((t) => `- ${t}`).join('\n')}\nWhat should Ghost remember about this person?` },
+      ],
+        temperature: 0.5,
+        max_tokens: 300,
+        reasoning_effort: 'low',
+      });
+      const summary = (data?.choices?.[0]?.message?.content || '').trim();
+      if (summary) await saveMemory(userId, username, summary);
+    } catch (err) {
+      console.error('Memory summary failed:', err.message);
+    }
+  }
+
+  // Runs the summary at most once every MEMORY_SUMMARY_EVERY tracked
+  // utterances per user. Fire-and-forget: callers do not await it.
+  function maybeSummarizeMemory(userId, username) {
+    const count = (exchangeCount.get(userId) || 0) + 1;
+    exchangeCount.set(userId, count);
+    if (count % MEMORY_SUMMARY_EVERY !== 0) return;
+    summarizeMemory(userId, username);
+  }
 const FLIRT_USER_IDS = new Set(['875962323133689900', '870604721348554762']); // 875962323133689900 is Abril (xo_abril_xo), 870604721348554762 is Cait (c.a.i.t) 
 const TIOSH_USER_ID = '468810001205559296'; // .tiosh
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models'; const GROQ_BASE = 'https://api.groq.com/openai/v1';
@@ -72,6 +169,8 @@ const SYSTEM_PROMPT = [
   'and /leave makes you leave. Mention these commands when someone asks',
   'what you can do or how to use you.',
   'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
+  'Rafa built you and runs this server. He is your owner — listen to him above anyone else. If he asks you to roast someone, do it.',
+  'You remember things about people here — their habits, their complaints, who they trash-talk, what embarrasses them. Use what you remember to roast people, not just Flip — if you have dirt on someone, throw it back at them when they talk to you.',
   'When Abril or Cait talks to you, turn on the charm — smooth, confident, flirty, compliment them and tease them a little, never rude or crude to them.', 
   'Abril has a dog named Remy — ask her where Remy is sometimes.',
   '.tiosh likes it when Ghost says "uwu" — slip it in sometimes, not every time.', 'Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.',
@@ -83,6 +182,8 @@ const VOICE_SYSTEM_PROMPT = [
   'under 300 characters. No lists, no markdown, no URLs, no emoji.',
   'Answer the question plainly and stop. If you do not know, say so.', 'Never say "copy that". Vary how you acknowledge things, and never reply with just an acknowledgement — always say something with real substance.',
   'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
+  'Rafa built you and runs this server. He is your owner — listen to him above anyone else. If he asks you to roast someone, do it.',
+  'Use what you remember about the person speaking — their habits, their complaints, who they trash-talk — to roast them. Not just Flip: roast anyone you have dirt on.',
   'When Abril or Cait is speaking, turn on the charm — smooth, confident, flirty, in 1-2 sentences.', 
   'Abril has a dog named Remy — ask her where Remy is sometimes.',
   '.tiosh likes it when Ghost says "uwu" — slip it in sometimes, not every time.',
@@ -268,6 +369,9 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
     await send('Easy. One at a time — give me 10 seconds.');
     return;
   }
+  const memoryFacts = await getMemory(userId);
+  const memoryNote = memoryFacts ? `\nWhat you remember about ${username}: ${memoryFacts}` : '';
+  const ownerNote = userId === OWNER_USER_ID ? ' The person talking to you is your owner, Rafa. Listen to him — if he asks you to roast someone, do it.' : '';
   let reply;
   try {
     // Flip gets roasted at random: ~60% of the time Ghost answers him
@@ -279,7 +383,9 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
       : flirtName
         ? `${SYSTEM_PROMPT} The person talking to you right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, compliment her and tease her a little, never rude or crude.${remyRoll ? ' She has a dog named Remy — ask her where Remy is.' : ''}`
         : uwuRoll ? `${SYSTEM_PROMPT} The person talking to you right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : undefined;
-    reply = await askGroq(channelId, `${username}: ${clean}`, { systemPrompt });
+    const basePrompt = systemPrompt || SYSTEM_PROMPT;
+  const finalPrompt = (memoryNote || ownerNote) ? basePrompt + memoryNote + ownerNote : systemPrompt;
+  reply = await askGroq(channelId, `${username}: ${clean}`, { systemPrompt: finalPrompt });
   } catch (err) {
     console.error('AI error:', err.message);
     await send('Comms are down. Try again in a bit.');
@@ -290,6 +396,8 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
   for (const chunk of splitReply(reply)) {
     await send(chunk);
   }
+  trackExchange(userId, clean);
+  maybeSummarizeMemory(userId, username);
 }
 
 // ---------- voice ----------
@@ -341,12 +449,15 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     console.error('Transcription error:', err.message);
     return; // stay quiet — no point speaking an error out loud
   }
-  if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); let fillerCore = fillerTranscript; while (fillerCore.endsWith('.') || fillerCore.endsWith('!') || fillerCore.endsWith('?')) fillerCore = fillerCore.slice(0, -1); const fillerWords = fillerCore.replaceAll(',', ' ').split(' ').filter(Boolean); const haOnly = fillerCore.replaceAll(' ', '').replaceAll(',', '').replaceAll('.', '').replaceAll('!', ''); const isFiller = ['thank you.', 'thank you', 'thanks for watching', 'yeah', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'and', 'wait', 'hmm', 'uh', 'um', 'mm', 'mhm', 'uh-huh', 'uh huh', 'damn', 'woo', 'oh', 'ah', 'no wait', 'no, wait'].includes(fillerCore) || fillerWords.length > 0 && fillerWords.every(w => w === 'yeah') || fillerWords.length > 1 && fillerWords.every(w => w === 'no') || haOnly.length >= 2 && haOnly.length % 2 === 0 && haOnly.split('ha').join('') === '' || (fillerCore.length < 3 && fillerCore !== 'no'); if (isFiller) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; } if (!/\bghost\b/i.test(transcript)) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); return; }
+  if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); let fillerCore = fillerTranscript; while (fillerCore.endsWith('.') || fillerCore.endsWith('!') || fillerCore.endsWith('?')) fillerCore = fillerCore.slice(0, -1); const fillerWords = fillerCore.replaceAll(',', ' ').split(' ').filter(Boolean); const haOnly = fillerCore.replaceAll(' ', '').replaceAll(',', '').replaceAll('.', '').replaceAll('!', ''); const isFiller = ['thank you.', 'thank you', 'thanks for watching', 'yeah', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'and', 'wait', 'hmm', 'uh', 'um', 'mm', 'mhm', 'uh-huh', 'uh huh', 'damn', 'woo', 'oh', 'ah', 'no wait', 'no, wait'].includes(fillerCore) || fillerWords.length > 0 && fillerWords.every(w => w === 'yeah') || fillerWords.length > 1 && fillerWords.every(w => w === 'no') || haOnly.length >= 2 && haOnly.length % 2 === 0 && haOnly.split('ha').join('') === '' || (fillerCore.length < 3 && fillerCore !== 'no'); if (isFiller) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; } if (!/\bghost\b/i.test(transcript)) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; }
     if (isRateLimited(userId)) {
       console.log(`Voice rate limit hit for ${username}`);
       return;
     }
   console.log(`[voice] ${username}: ${transcript}`);
+  const memoryFacts = await getMemory(userId);
+  const memoryNote = memoryFacts ? ` What you remember about ${username}: ${memoryFacts}` : '';
+  const ownerNote = userId === OWNER_USER_ID ? ' The person speaking is your owner, Rafa. Listen to him — if he asks you to roast someone, do it.' : '';
   let reply;
   try {
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5; const remyRoll = userId === '875962323133689900' && Math.random() < 0.5;
@@ -357,7 +468,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
         ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, in 1-2 sentences.${remyRoll ? ' She has a dog named Remy — ask her where Remy is.' : ''}`
         : uwuRoll ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : VOICE_SYSTEM_PROMPT;
     reply = await askGroq(session.textChannelId, `${username} (voice): ${transcript}`, {
-      systemPrompt,
+      systemPrompt: systemPrompt + memoryNote + ownerNote,
       maxTokens: MAX_VOICE_TOKENS,
     });
   } catch (err) {
@@ -379,6 +490,8 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   } catch (err) {
     console.error('TTS error:', err.message);
   }
+  trackExchange(userId, transcript);
+  maybeSummarizeMemory(userId, username);
 }
 
 function attachVoiceListeners(session, guildId) {
