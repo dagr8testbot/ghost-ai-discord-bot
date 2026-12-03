@@ -73,6 +73,7 @@ const SYSTEM_PROMPT = [
   'what you can do or how to use you.',
   'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
   'When Abril or Cait talks to you, turn on the charm — smooth, confident, flirty, compliment them and tease them a little, never rude or crude to them.', 
+  'Abril has a dog named Remy — ask her where Remy is sometimes.',
   '.tiosh likes it when Ghost says "uwu" — slip it in sometimes, not every time.', 'Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.',
 ].join(' ');
 const VOICE_SYSTEM_PROMPT = [
@@ -83,6 +84,7 @@ const VOICE_SYSTEM_PROMPT = [
   'Answer the question plainly and stop. If you do not know, say so.',
   'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
   'When Abril or Cait is speaking, turn on the charm — smooth, confident, flirty, in 1-2 sentences.', 
+  'Abril has a dog named Remy — ask her where Remy is sometimes.',
   '.tiosh likes it when Ghost says "uwu" — slip it in sometimes, not every time.',
 ].join(' ');
 
@@ -270,12 +272,12 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
   try {
     // Flip gets roasted at random: ~60% of the time Ghost answers him
     // with a roast instead of a straight answer.
-    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5;
+    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5; const remyRoll = userId === '875962323133689900' && Math.random() < 0.5;
     const flirtName = FLIRT_USER_IDS.has(userId) ? (userId === '875962323133689900' ? 'Abril' : 'Cait') : null;
     const systemPrompt = roastRoll
       ? `${SYSTEM_PROMPT} The person talking to you right now IS Flip, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
       : flirtName
-        ? `${SYSTEM_PROMPT} The person talking to you right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, compliment her and tease her a little, never rude or crude.`
+        ? `${SYSTEM_PROMPT} The person talking to you right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, compliment her and tease her a little, never rude or crude.${remyRoll ? ' She has a dog named Remy — ask her where Remy is.' : ''}`
         : uwuRoll ? `${SYSTEM_PROMPT} The person talking to you right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : undefined;
     reply = await askGroq(channelId, `${username}: ${clean}`, { systemPrompt });
   } catch (err) {
@@ -347,12 +349,12 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   console.log(`[voice] ${username}: ${transcript}`);
   let reply;
   try {
-    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5;
+    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5; const remyRoll = userId === '875962323133689900' && Math.random() < 0.5;
     const flirtName = FLIRT_USER_IDS.has(userId) ? (userId === '875962323133689900' ? 'Abril' : 'Cait') : null;
     const systemPrompt = roastRoll
       ? `${VOICE_SYSTEM_PROMPT} The person speaking right now IS Flip, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
       : flirtName
-        ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, in 1-2 sentences.`
+        ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, in 1-2 sentences.${remyRoll ? ' She has a dog named Remy — ask her where Remy is.' : ''}`
         : uwuRoll ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : VOICE_SYSTEM_PROMPT;
     reply = await askGroq(session.textChannelId, `${username} (voice): ${transcript}`, {
       systemPrompt,
