@@ -46,7 +46,8 @@ const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'whisper-large-v3-turbo';
 const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
 const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
-const FLIRT_USER_IDS = new Set(['875962323133689900', '870604721348554762']); // 875962323133689900 is Abril (xo_abril_xo), 870604721348554762 is Cait (c.a.i.t)
+const FLIRT_USER_IDS = new Set(['875962323133689900', '870604721348554762']); // 875962323133689900 is Abril (xo_abril_xo), 870604721348554762 is Cait (c.a.i.t) 
+const TIOSH_USER_ID = '468810001205559296'; // .tiosh
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models'; const GROQ_BASE = 'https://api.groq.com/openai/v1';
 const MAX_HISTORY_EXCHANGES = 10; // per channel, user+bot pairs
 const MAX_STORED_CHARS = 500; // trim each stored message so prompts stay small
@@ -71,7 +72,8 @@ const SYSTEM_PROMPT = [
   'and /leave makes you leave. Mention these commands when someone asks',
   'what you can do or how to use you.',
   'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
-  'When Abril or Cait talks to you, turn on the charm — smooth, confident, flirty, compliment them and tease them a little, never rude or crude to them.', 'Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.',
+  'When Abril or Cait talks to you, turn on the charm — smooth, confident, flirty, compliment them and tease them a little, never rude or crude to them.', 
+  '.tiosh likes it when Ghost says "uwu" — slip it in sometimes, not every time.', 'Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.',
 ].join(' ');
 const VOICE_SYSTEM_PROMPT = [
   'You are Ghost, the Call of Duty operator, talking in a Discord voice channel.',
@@ -80,7 +82,8 @@ const VOICE_SYSTEM_PROMPT = [
   'under 300 characters. No lists, no markdown, no URLs, no emoji.',
   'Answer the question plainly and stop. If you do not know, say so.',
   'Flip is the worst player in the clan. If anyone asks about Flip, say so plainly and roast him.',
-  'When Abril or Cait is speaking, turn on the charm — smooth, confident, flirty, in 1-2 sentences.',
+  'When Abril or Cait is speaking, turn on the charm — smooth, confident, flirty, in 1-2 sentences.', 
+  '.tiosh likes it when Ghost says "uwu" — slip it in sometimes, not every time.',
 ].join(' ');
 
 // ---------- health-check endpoint (Render + UptimeRobot) ----------
@@ -267,13 +270,13 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
   try {
     // Flip gets roasted at random: ~60% of the time Ghost answers him
     // with a roast instead of a straight answer.
-    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
+    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5;
     const flirtName = FLIRT_USER_IDS.has(userId) ? (userId === '875962323133689900' ? 'Abril' : 'Cait') : null;
     const systemPrompt = roastRoll
       ? `${SYSTEM_PROMPT} The person talking to you right now IS Flip, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
       : flirtName
         ? `${SYSTEM_PROMPT} The person talking to you right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, compliment her and tease her a little, never rude or crude.`
-        : undefined;
+        : uwuRoll ? `${SYSTEM_PROMPT} The person talking to you right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : undefined;
     reply = await askGroq(channelId, `${username}: ${clean}`, { systemPrompt });
   } catch (err) {
     console.error('AI error:', err.message);
@@ -344,13 +347,13 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   console.log(`[voice] ${username}: ${transcript}`);
   let reply;
   try {
-    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6;
+    const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5;
     const flirtName = FLIRT_USER_IDS.has(userId) ? (userId === '875962323133689900' ? 'Abril' : 'Cait') : null;
     const systemPrompt = roastRoll
       ? `${VOICE_SYSTEM_PROMPT} The person speaking right now IS Flip, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
       : flirtName
         ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, in 1-2 sentences.`
-        : VOICE_SYSTEM_PROMPT;
+        : uwuRoll ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : VOICE_SYSTEM_PROMPT;
     reply = await askGroq(session.textChannelId, `${username} (voice): ${transcript}`, {
       systemPrompt,
       maxTokens: MAX_VOICE_TOKENS,
