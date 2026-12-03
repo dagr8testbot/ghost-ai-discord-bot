@@ -52,7 +52,7 @@ const MAX_STORED_CHARS = 500; // trim each stored message so prompts stay small
 const RATE_LIMIT_MS = 10_000; // 1 request per user per 10 seconds
 const GEMINI_TIMEOUT_MS = 30_000; const GROQ_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_TOKENS = 600; // text replies: short and Discord-friendly
-const MAX_VOICE_TOKENS = 150; // voice replies: 1-2 sentences max
+const MAX_VOICE_TOKENS = 300; // voice replies: 1-2 sentences max
 const MAX_VOICE_SECONDS = 45; // ignore utterances longer than this
 const ALONE_TIMEOUT_MS = 5 * 60 * 1000; // leave if alone in voice for 5 minutes
 
