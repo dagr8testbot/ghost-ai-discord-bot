@@ -162,12 +162,12 @@ async function askGroq(channelId, userText, { systemPrompt, maxTokens } = {}) {
   const data = await groqPost({
     model: GROQ_CHAT_MODEL,
     messages: [{ role: 'system', content: systemPrompt || SYSTEM_PROMPT }, ...messages],
-    temperature: 0.8, max_tokens: maxTokens || MAX_OUTPUT_TOKENS,
+    temperature: 0.8, max_tokens: Math.max(maxTokens || MAX_OUTPUT_TOKENS, 300), reasoning_effort: 'low',
        
        
       });
   const text = (data?.choices?.[0]?.message?.content || '').trim();
-  if (!text) throw new Error('Groq returned no text');
+  if (!text) { console.error('Groq returned no text; choices:', JSON.stringify(data?.choices).slice(0, 500)); const retryData = await groqPost({ model: GROQ_CHAT_MODEL, messages, temperature: 0.8, max_tokens: Math.max(maxTokens || MAX_OUTPUT_TOKENS, 300), reasoning_effort: 'low' }); const retryText = retryData?.choices?.[0]?.message?.content?.trim(); if (!retryText) { console.error('Groq retry returned no text; choices:', JSON.stringify(retryData?.choices).slice(0, 500)); throw new Error('Groq returned no text'); } addMessage(channelId, 'user', userText); addMessage(channelId, 'assistant', retryText); return retryText; }
   return text;
 }
 
@@ -256,7 +256,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
     await send('Say something, soldier. Tag me with a question and I\'ll answer it.');
     return;
   }
-  if (isRateLimited(userId)) {
+  if (Date.now() - (lastVoiceRequestAt.get(userId) || 0) < RATE_LIMIT_MS) {
     await send('Easy. One at a time — give me 10 seconds.');
     return;
   }
@@ -321,7 +321,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   if (seconds > MAX_VOICE_SECONDS) return; // too long — ignore
   // Don't talk over the bot, and don't let one person spam it.
   if (session.player.state.status === AudioPlayerStatus.Playing) return;
-  if (isRateLimited(userId)) {
+  if (Date.now() - (lastVoiceRequestAt.get(userId) || 0) < RATE_LIMIT_MS) {
     console.log(`Voice rate limit hit for ${username}`);
     return;
   }
@@ -334,7 +334,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     console.error('Transcription error:', err.message);
     return; // stay quiet — no point speaking an error out loud
   }
-  if (!transcript) return;
+  if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); if (['thank you.', 'thank you', 'thanks for watching'].includes(fillerTranscript) || (fillerTranscript.length < 3 && fillerTranscript !== 'no')) { console.log('Voice: ignoring Whisper filler transcript:', transcript); return; } if (isRateLimited(userId)) { console.log(`Voice: rate-limited ${user.displayName || user.username}, skipping`); return; }
   console.log(`[voice] ${username}: ${transcript}`);
   let reply;
   try {
