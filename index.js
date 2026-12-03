@@ -256,7 +256,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
     await send('Say something, soldier. Tag me with a question and I\'ll answer it.');
     return;
   }
-  if (Date.now() - (lastVoiceRequestAt.get(userId) || 0) < RATE_LIMIT_MS) {
+  if (isRateLimited(userId)) {
     await send('Easy. One at a time — give me 10 seconds.');
     return;
   }
@@ -321,7 +321,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   if (seconds > MAX_VOICE_SECONDS) return; // too long — ignore
   // Don't talk over the bot, and don't let one person spam it.
   if (session.player.state.status === AudioPlayerStatus.Playing) return;
-  if (Date.now() - (lastVoiceRequestAt.get(userId) || 0) < RATE_LIMIT_MS) {
+  if (isRateLimited(userId)) {
     console.log(`Voice rate limit hit for ${username}`);
     return;
   }
@@ -334,7 +334,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     console.error('Transcription error:', err.message);
     return; // stay quiet — no point speaking an error out loud
   }
-  if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); if (['thank you.', 'thank you', 'thanks for watching'].includes(fillerTranscript) || (fillerTranscript.length < 3 && fillerTranscript !== 'no')) { console.log('Voice: ignoring Whisper filler transcript:', transcript); return; } if (isRateLimited(userId)) { console.log(`Voice: rate-limited ${user.displayName || user.username}, skipping`); return; }
+  if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); if (['thank you.', 'thank you', 'thanks for watching'].includes(fillerTranscript) || (fillerTranscript.length < 3 && fillerTranscript !== 'no')) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; }
   console.log(`[voice] ${username}: ${transcript}`);
   let reply;
   try {
