@@ -200,7 +200,9 @@ function loadoutNoteFor(text) {
     }
     const q = String(text || '').toLowerCase();
     if (LOADOUT_INTENT.some((x) => q.includes(x))) {
-          return `\nThe current META weapons are: ${META_WEAPONS.join(', ')}. If they ask about one of those, use its tracker build; if they ask about another weapon and you do not know its build, say so and point them to the MW4 Camo Tracker bot's /loadout command.`;
+      const top = LOADOUTS.find((x) => x.id === 'cronen-osprey');
+      const builds = top ? [formatBuild(top, 'mp'), formatBuild(top, 'wz')].filter(Boolean).join(' ') : '';
+      return `\nThey asked for a loadout but named no weapon in the tracker. Do NOT send them to /loadout — answer with the #1 META weapon's exact tracker builds: ${builds} If they named a weapon from the old 2019 game, say that first. The other current META weapons are: ${META_WEAPONS.join(', ')}.`;
     }
     return '';
 }
