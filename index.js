@@ -155,7 +155,7 @@ function extractText(data) {
 
 async function askGroq(channelId, userText, { systemPrompt, maxTokens } = {}) {
   const messages = getHistory(channelId).map((m) => ({
-    role: m.role,
+    role: m.role === 'model' ? 'assistant' : m.role,
     content: m.text,
   }));
   messages.push({ role: 'user', content: userText });
@@ -359,7 +359,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
       inputType: StreamType.Arbitrary, // ffmpeg transcodes the WAV to Opus
     });
     session.player.once(AudioPlayerStatus.Idle, () =>
-      {  session.player.stop();  resource.destroy();
+      { try { session.player.stop(); if (typeof resource.destroy === 'function') resource.destroy(); } catch (err) { console.error('Idle cleanup error:', err.message); }
       });
     session.player.play(resource);
   } catch (err) {
