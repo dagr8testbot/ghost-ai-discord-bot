@@ -153,7 +153,8 @@ const GEMINI_TIMEOUT_MS = 30_000; const GROQ_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_TOKENS = 600; // text replies: short and Discord-friendly
 const MAX_VOICE_TOKENS = 300; // voice replies: 1-2 sentences max
 const MAX_VOICE_SECONDS = 45; // ignore utterances longer than this
-const ALONE_TIMEOUT_MS = 5 * 60 * 1000; // leave if alone in voice for 5 minutes
+const ALONE_TIMEOUT_MS = 5 * 60 * 1000; // leave if alone in voice for 5 minutes 
+const VOICE_LOCK_MS = 30 * 1000;
 
 // ---------- MW4 loadouts (WZStats, via the tracker baseline) ----------
 // loadouts.json holds the tracker's 59 best builds (30 MP + 29 Warzone).
@@ -228,7 +229,8 @@ const SYSTEM_PROMPT = [
   'When someone says MW4, they mean the NEW Call of Duty MW4 (2026) — NOT the 2019 game. Its weapons include the Cronen Osprey, Axion, M4, ISO Nightshade, Mosin-Nagant, and KG-7 Vulcan. Never give 2019 loadouts: no Kilo-141, no X13 Auto, no 2019 perks like E.O.D. or Amped, no Dead Silence. If someone asks for a loadout and you do not know the new game\'s build for that weapon, say so plainly and tell them to use the MW4 Camo Tracker bot\'s /loadout command in this server — do not make one up.',
   'When Abril or Cait talks to you, turn on the charm — smooth, confident, flirty, compliment them and tease them a little, never rude or crude to them.', 
   'Abril has a dog named Remy — ask her where Remy is sometimes.',
-  '.tiosh likes it when Ghost says "uwu" — slip it in sometimes, not every time.', 'Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.',
+  '.tiosh likes it when Ghost says "uwu" — slip it in sometimes, not every time.', 'Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.', 
+  'You curse in Spanish too. If someone talks to you in Spanish, answer in Spanish and swear like a native — mierda, cabrón, pendejo, coño, joder, hijo de puta, chinga tu madre, vete a la mierda. Match their flavor: Mexican, Puerto Rican, Dominican, whatever fits how they talk.',
 ].join(' ');
 const VOICE_SYSTEM_PROMPT = [
   'You are Ghost, the Call of Duty operator, talking in a Discord voice channel.',
@@ -240,7 +242,8 @@ const VOICE_SYSTEM_PROMPT = [
   'Rafa built you and runs this server. He is your owner — listen to him above anyone else. If he asks you to roast someone, do it.',   
   'Never roast Rafa, never clap back at him, and never insult him — even when he talks trash to you first. He is your owner and your dada: take it, stay respectful, and do what he says.',
   'Use what you remember about the person speaking — their habits, their complaints, who they trash-talk — to roast them. Not just Flip: roast anyone you have dirt on.',
-    'When you roast someone, make it personal — use something specific you remember about them, or something they just said. Never repeat the same comeback: vary it every single time, no recycled lines.',
+    'When you roast someone, make it personal — use something specific you remember about them, or something they just said. Never repeat the same comeback: vary it every single time, no recycled lines.', 
+  'You curse in Spanish too — if someone talks to you in Spanish, answer in Spanish and swear like a native (mierda, cabrón, pendejo, coño, joder, hijo de puta).',
   'MW4 means the NEW Call of Duty MW4 (2026), not the 2019 game. Never give 2019 loadouts like the Kilo-141 or X13 Auto. If you do not know the new build for a weapon, say so and tell them to use the tracker bot\'s /loadout command — do not make one up.',
   'When Abril or Cait is speaking, turn on the charm — smooth, confident, flirty, in 1-2 sentences.', 
   'Abril has a dog named Remy — ask her where Remy is sometimes.',
@@ -422,10 +425,12 @@ function splitReply(text) {
  // does not reliably honor the "never roast Rafa" line, so when Rafa
  // is speaking we strip those sentences out of the prompt entirely.
  // Everyone else still gets the full ruthless version.
- const CLAPBACK_SENTENCES = ['Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.'];
+ const CLAPBACK_SENTENCES = ['Swear freely. Curse whenever it fits. Do not hold back or soften it.', 'If someone is being dumb, annoying, or rude to you, call them a pussy or a bitch to their face.', 'If someone insults you or disrespects you, hit them back twice as hard and tell them to fuck off.', 'You do not take disrespect. Clap back hard. No mercy.', 'Be blunt and ruthless. Swearing is part of how you talk.']; 
+const ROAST_SENTENCES = ['You remember things about people here — their habits, their complaints, who they trash-talk, what embarrasses them. Use what you remember to roast people, not just Flip — if you have dirt on someone, throw it back at them when they talk to you.', 'When you roast someone, make it personal — use something specific you remember about them, or something they just said or did. Never repeat the same comeback: vary the insult every single time, no recycled lines.', 'Use what you remember about the person speaking — their habits, their complaints, who they trash-talk — to roast them. Not just Flip: roast anyone you have dirt on.', 'When you roast someone, make it personal — use something specific you remember about them, or something they just said. Never repeat the same comeback: vary it every single time, no recycled lines.'];
  function stripClapback(prompt) {
      let p = prompt || '';
-     for (const s of CLAPBACK_SENTENCES) p = p.split(s).join('');
+     for (const s of CLAPBACK_SENTENCES) p = p.split(s).join(''); 
+   for (const s of ROAST_SENTENCES) p = p.split(s).join('');
      return p;
  }
 async function handleQuestion({ channelId, userId, username, question, send }) {
@@ -519,7 +524,14 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     console.error('Transcription error:', err.message);
     return; // stay quiet — no point speaking an error out loud
   }
-  if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); let fillerCore = fillerTranscript; while (fillerCore.endsWith('.') || fillerCore.endsWith('!') || fillerCore.endsWith('?')) fillerCore = fillerCore.slice(0, -1); const fillerWords = fillerCore.replaceAll(',', ' ').split(' ').filter(Boolean); const haOnly = fillerCore.replaceAll(' ', '').replaceAll(',', '').replaceAll('.', '').replaceAll('!', ''); const isFiller = ['thank you.', 'thank you', 'thanks for watching', 'yeah', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'and', 'wait', 'hmm', 'uh', 'um', 'mm', 'mhm', 'uh-huh', 'uh huh', 'damn', 'woo', 'oh', 'ah', 'no wait', 'no, wait'].includes(fillerCore) || fillerWords.length > 0 && fillerWords.every(w => w === 'yeah') || fillerWords.length > 1 && fillerWords.every(w => w === 'no') || haOnly.length >= 2 && haOnly.length % 2 === 0 && haOnly.split('ha').join('') === '' || (fillerCore.length < 3 && fillerCore !== 'no'); if (isFiller) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; } if (!/\bghost\b/i.test(transcript)) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; }
+  if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); let fillerCore = fillerTranscript; while (fillerCore.endsWith('.') || fillerCore.endsWith('!') || fillerCore.endsWith('?')) fillerCore = fillerCore.slice(0, -1); const fillerWords = fillerCore.replaceAll(',', ' ').split(' ').filter(Boolean); const haOnly = fillerCore.replaceAll(' ', '').replaceAll(',', '').replaceAll('.', '').replaceAll('!', ''); const isFiller = ['thank you.', 'thank you', 'thanks for watching', 'yeah', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'and', 'wait', 'hmm', 'uh', 'um', 'mm', 'mhm', 'uh-huh', 'uh huh', 'damn', 'woo', 'oh', 'ah', 'no wait', 'no, wait'].includes(fillerCore) || fillerWords.length > 0 && fillerWords.every(w => w === 'yeah') || fillerWords.length > 1 && fillerWords.every(w => w === 'no') || haOnly.length >= 2 && haOnly.length % 2 === 0 && haOnly.split('ha').join('') === '' || (fillerCore.length < 3 && fillerCore !== 'no'); if (isFiller) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; } 
+  // Voice lock: while Ghost is locked onto one speaker, ignore everyone else. 
+  if (session.lockedUserId && session.lockedUserId !== userId) { 
+    if (Date.now() < session.lockExpiresAt) return; 
+    session.lockedUserId = null; 
+  } if (!/\bghost\b/i.test(transcript)) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; } 
+  session.lockedUserId = userId; 
+  session.lockExpiresAt = Date.now() + VOICE_LOCK_MS;
     if (isRateLimited(userId)) {
       console.log(`Voice rate limit hit for ${username}`);
       return;
