@@ -353,7 +353,7 @@ async function transcribeAudio(wavBuffer) {
 // Text -> speech with Gemini native TTS. Returns a WAV buffer (24kHz mono PCM).
 async function speakText(text) {
   const data = await geminiPost(GEMINI_TTS_MODEL, {
-    contents: [{ parts: [{ text: `${text}` }] }],
+    contents: [{ parts: [{ text: `Say in a gangster accent, smooth and street-smart, like a hood OG: ${text}` }] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: {
