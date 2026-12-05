@@ -492,7 +492,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
     await send('Comms are down. Try again in a bit.');
     return;
   }
-  pushHistory(channelId, 'user', `${username}: ${clean}`);
+  recordReply(channelId, reply); pushHistory(channelId, 'user', `${username}: ${clean}`);
   pushHistory(channelId, 'model', reply);
   for (const chunk of splitReply(reply)) {
     await send(chunk);
