@@ -107,7 +107,13 @@ async function getMemory(userId) {
   return facts;
 }
 
-  async function saveMemory(userId, username, facts) {
+  // For owners, never feed roast-material lines to the prompt: strip them out.
+function promptMemoryFacts(userId, facts) {
+  if (!OWNER_USER_IDS.has(String(userId))) return facts;
+  return String(facts || '').split('\n').filter((line) => !/roast material/i.test(line)).join('\n');
+}
+
+async function saveMemory(userId, username, facts) {
     memoryCache.set(userId, { facts, username });
     await sbRequest('ghost_memories?on_conflict=user_id', 'POST', {
       user_id: userId,
@@ -132,7 +138,7 @@ async function getMemory(userId) {
       const data = await groqPost({
         model: GROQ_CHAT_MODEL,
         messages: [
-          { role: 'system', content: 'You keep Ghost\'s memory file on Discord users. Write plain facts in 2-4 short lines. Include who they are, what they like, how they treat Ghost, whether they were ever rude to Ghost, and habits worth roasting them for — like if they complain all the time, trash-talk other people, or brag. No roleplay, no extra commentary.' },
+          { role: 'system', content: 'You keep Ghost\'s memory file on Discord users. Write plain facts in 2-4 short lines. Include who they are, what they like, how they treat Ghost, whether they were ever rude to Ghost, and habits worth roasting them for — like if they complain all the time, trash-talk other people, or brag. If the old notes say this person is Rafa, the owner, or Rafa's other account, keep that statement in the new facts. No roleplay, no extra commentary.' },
           { role: 'user', content: `Old notes on ${username}: ${oldFacts}\nRecent things they said:\n${recent.map((t) => `- ${t}`).join('\n')}\nWhat should Ghost remember about this person?` },
       ],
         temperature: 0.5,
@@ -140,7 +146,13 @@ async function getMemory(userId) {
         reasoning_effort: 'low',
       });
       const summary = (data?.choices?.[0]?.message?.content || '').trim();
-      if (summary) await saveMemory(userId, username, summary);
+      if (summary) {
+        // Never let a summary drop an owner note: re-append any old fact line
+        // mentioning "owner" that the new facts do not contain.
+        const missingOwnerLines = String(oldFacts || '').split('\n').filter((line) => /owner/i.test(line) && !summary.includes(line.trim()));
+        const factsToSave = missingOwnerLines.length ? summary + '\n' + missingOwnerLines.join('\n') : summary;
+        await saveMemory(userId, username, factsToSave);
+      }
     } catch (err) {
       console.error('Memory summary failed:', err.message);
     }
@@ -457,7 +469,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
     await send('Easy. One at a time — give me 10 seconds.');
     return;
   }
-  const memoryFacts = await getMemory(userId);
+  const memoryFacts = promptMemoryFacts(userId, await getMemory(userId));
   const memoryNote = memoryFacts ? `\nWhat you remember about ${username}: ${memoryFacts}` : '';
   const ownerNote = OWNER_USER_IDS.has(userId) ? ' The person talking to you is your owner, Rafa. Listen to him — if he asks you to roast someone, do it. Never roast him, clap back at him, or insult him — even if he talks trash to you first.' : '';
   let reply;
@@ -551,7 +563,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
       return;
     }
   console.log(`[voice] ${username}: ${transcript}`);
-  const memoryFacts = await getMemory(userId);
+  const memoryFacts = promptMemoryFacts(userId, await getMemory(userId));
   const memoryNote = memoryFacts ? ` What you remember about ${username}: ${memoryFacts}` : '';
   const ownerNote = OWNER_USER_IDS.has(userId) ? ' The person speaking is your owner, Rafa. Listen to him — if he asks you to roast someone, do it. Never roast him, clap back at him, or insult him — even if he talks trash to you first.' : '';
   let reply;
