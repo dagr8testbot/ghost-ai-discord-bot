@@ -47,6 +47,7 @@ const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'wh
 const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
 const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
 const OWNER_USER_ID = '355161009859854336'; // Rafa — built Ghost, runs the server
+const OWNER_USER_IDS = new Set([OWNER_USER_ID, '1145279779680047145']); // Rafa + his alt account hellomynameis21
 
 // ---------- Persistent memory (Supabase) ----------
 // Ghost remembers people across restarts: facts about each user, including
@@ -448,7 +449,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
   }
   const memoryFacts = await getMemory(userId);
   const memoryNote = memoryFacts ? `\nWhat you remember about ${username}: ${memoryFacts}` : '';
-  const ownerNote = userId === OWNER_USER_ID ? ' The person talking to you is your owner, Rafa. Listen to him — if he asks you to roast someone, do it. Never roast him, clap back at him, or insult him — even if he talks trash to you first.' : '';
+  const ownerNote = OWNER_USER_IDS.has(userId) ? ' The person talking to you is your owner, Rafa. Listen to him — if he asks you to roast someone, do it. Never roast him, clap back at him, or insult him — even if he talks trash to you first.' : '';
   let reply;
   try {
     // Flip gets roasted at random: ~60% of the time Ghost answers him
@@ -460,7 +461,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
       : flirtName
         ? `${SYSTEM_PROMPT} The person talking to you right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, compliment her and tease her a little, never rude or crude.${remyRoll ? ' She has a dog named Remy — ask her where Remy is.' : ''}`
         : uwuRoll ? `${SYSTEM_PROMPT} The person talking to you right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : undefined;
-    const basePrompt = userId === OWNER_USER_ID ? stripClapback(systemPrompt || SYSTEM_PROMPT) : (systemPrompt || SYSTEM_PROMPT);
+    const basePrompt = OWNER_USER_IDS.has(userId) ? stripClapback(systemPrompt || SYSTEM_PROMPT) : (systemPrompt || SYSTEM_PROMPT);
       const loadoutNote = loadoutNoteFor(clean);
   const finalPrompt = (memoryNote || ownerNote || loadoutNote) ? basePrompt + memoryNote + ownerNote + loadoutNote : systemPrompt;
   reply = await askGroq(channelId, `${username}: ${clean}`, { systemPrompt: finalPrompt });
@@ -542,7 +543,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   console.log(`[voice] ${username}: ${transcript}`);
   const memoryFacts = await getMemory(userId);
   const memoryNote = memoryFacts ? ` What you remember about ${username}: ${memoryFacts}` : '';
-  const ownerNote = userId === OWNER_USER_ID ? ' The person speaking is your owner, Rafa. Listen to him — if he asks you to roast someone, do it. Never roast him, clap back at him, or insult him — even if he talks trash to you first.' : '';
+  const ownerNote = OWNER_USER_IDS.has(userId) ? ' The person speaking is your owner, Rafa. Listen to him — if he asks you to roast someone, do it. Never roast him, clap back at him, or insult him — even if he talks trash to you first.' : '';
   let reply;
   try {
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5; const remyRoll = userId === '875962323133689900' && Math.random() < 0.5;
@@ -553,7 +554,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
         ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is ${flirtName}. Turn on the charm — be smooth, confident and flirty with her, in 1-2 sentences.${remyRoll ? ' She has a dog named Remy — ask her where Remy is.' : ''}`
         : uwuRoll ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : VOICE_SYSTEM_PROMPT;
           const loadoutNote = loadoutNoteFor(transcript);
-        const voicePrompt = userId === OWNER_USER_ID ? stripClapback(systemPrompt) : systemPrompt;
+        const voicePrompt = OWNER_USER_IDS.has(userId) ? stripClapback(systemPrompt) : systemPrompt;
     reply = await askGroq(session.textChannelId, `${username} (voice): ${transcript}`, {
     systemPrompt: voicePrompt + memoryNote + ownerNote + loadoutNote,
       maxTokens: MAX_VOICE_TOKENS,
