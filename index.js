@@ -45,7 +45,7 @@ const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 
 const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'whisper-large-v3-turbo';
 // Groq refusal retry: retry once instead of speaking a model refusal.
-const REFUSAL_RE = /(?:i[\x27\u2019]m sorry,?\s+but\s+)?i[\x27\u2019]t\s+help\s+with\s+that/i;
+const REFUSAL_RE = /can[\x27\u2019]t help (you )?with that/i;
 const REFUSAL_FALLBACK = "Nah, I ain\x27t doing that one. Ask me something else, fam.";
 async function askGroqWithRefusalRetry(channelId, userText, options) {
   const reply = await askGroq(channelId, userText, options);
