@@ -138,7 +138,7 @@ async function saveMemory(userId, username, facts) {
       const data = await groqPost({
         model: GROQ_CHAT_MODEL,
         messages: [
-          { role: 'system', content: 'You keep Ghost\'s memory file on Discord users. Write plain facts in 2-4 short lines. Include who they are, what they like, how they treat Ghost, whether they were ever rude to Ghost, and habits worth roasting them for — like if they complain all the time, trash-talk other people, or brag. If the old notes say this person is Rafa, the owner, or Rafa's other account, keep that statement in the new facts. No roleplay, no extra commentary.' },
+          { role: 'system', content: 'You keep Ghost\'s memory file on Discord users. Write plain facts in 2-4 short lines. Include who they are, what they like, how they treat Ghost, whether they were ever rude to Ghost, and habits worth roasting them for — like if they complain all the time, trash-talk other people, or brag. If the old notes say this person is Rafa, the owner, or Rafa\'s other account, keep that statement in the new facts. No roleplay, no extra commentary.' },
           { role: 'user', content: `Old notes on ${username}: ${oldFacts}\nRecent things they said:\n${recent.map((t) => `- ${t}`).join('\n')}\nWhat should Ghost remember about this person?` },
       ],
         temperature: 0.5,
