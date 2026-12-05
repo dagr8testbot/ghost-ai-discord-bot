@@ -44,6 +44,16 @@ const PORT = Number(process.env.PORT) || 3000;
 const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 
 const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'whisper-large-v3-turbo';
+// Groq refusal retry: retry once instead of speaking a model refusal.
+const REFUSAL_RE = /(?:i[\x27\u2019]m sorry,?\s+but\s+)?i[\x27\u2019]t\s+help\s+with\s+that/i;
+const REFUSAL_FALLBACK = "Nah, I ain\x27t doing that one. Ask me something else, fam.";
+async function askGroqWithRefusalRetry(channelId, userText, options) {
+  const reply = await askGroq(channelId, userText, options);
+  if (!REFUSAL_RE.test(reply)) return reply;
+  console.log("Groq refusal, retrying once");
+  const retry = await askGroq(channelId, userText, options);
+  if (REFUSAL_RE.test(retry)) return REFUSAL_FALLBACK;
+  return retry;}
 const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
 const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
 const OWNER_USER_ID = '355161009859854336'; // Rafa — built Ghost, runs the server
@@ -464,7 +474,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
     const basePrompt = OWNER_USER_IDS.has(userId) ? stripClapback(systemPrompt || SYSTEM_PROMPT) : (systemPrompt || SYSTEM_PROMPT);
       const loadoutNote = loadoutNoteFor(clean);
   const finalPrompt = (memoryNote || ownerNote || loadoutNote) ? basePrompt + memoryNote + ownerNote + loadoutNote : systemPrompt;
-  reply = await askGroq(channelId, `${username}: ${clean}`, { systemPrompt: finalPrompt });
+  reply = await askGroqWithRefusalRetry(channelId, `${username}: ${clean}`, { systemPrompt: finalPrompt });
   } catch (err) {
     console.error('AI error:', err.message);
     await send('Comms are down. Try again in a bit.');
@@ -555,7 +565,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
         : uwuRoll ? `${VOICE_SYSTEM_PROMPT} The person speaking right now is .tiosh. He likes it when you say "uwu" — work a "uwu" into your reply to him this time.` : VOICE_SYSTEM_PROMPT;
           const loadoutNote = loadoutNoteFor(transcript);
         const voicePrompt = OWNER_USER_IDS.has(userId) ? stripClapback(systemPrompt) : systemPrompt;
-    reply = await askGroq(session.textChannelId, `${username} (voice): ${transcript}`, {
+    reply = await askGroqWithRefusalRetry(session.textChannelId, `${username} (voice): ${transcript}`, {
     systemPrompt: voicePrompt + memoryNote + ownerNote + loadoutNote,
       maxTokens: MAX_VOICE_TOKENS,
     });
