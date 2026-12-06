@@ -54,7 +54,14 @@ async function askGroqWithRefusalRetry(channelId, userText, options) {
   const retry = await askGroq(channelId, userText, options);
   if (REFUSAL_RE.test(retry)) return REFUSAL_FALLBACK;
   return retry;}
-const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts'; // ---------- No-repeat guard: Ghost's last 5 replies per channel (in-memory only) ---------- const recentRepliesByChannel = new Map(); function normalizeReplyText(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim(); } function getRecentReplies(c) { return recentRepliesByChannel.get(c) || []; } function isRepeatReply(c, r) { const n = normalizeReplyText(r); if (!n) return false; const w = new Set(n.split(' ').filter(Boolean)); for (const s of getRecentReplies(c)) { const sn = normalizeReplyText(s); if (!sn) continue; if (n === sn) return true; const sw = new Set(sn.split(' ').filter(Boolean)); let sh = 0; for (const x of w) if (sw.has(x)) sh++; if (sh / Math.max(w.size, sw.size) > 0.7) return true; } return false; } function recordReply(c, r) { const l = getRecentReplies(c).slice(); l.push(String(r)); while (l.length > 5) l.shift(); recentRepliesByChannel.set(c, l); } function recentRepliesNote(c) { const l = getRecentReplies(c); if (!l.length) return ''; return ' Things you already said recently — do NOT repeat them: ' + l.join(' | '); }
+const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
+// No-repeat guard: Ghost's last 5 replies per channel (in-memory only)
+const recentRepliesByChannel = new Map();
+function normalizeReplyText(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim(); }
+function getRecentReplies(c) { return recentRepliesByChannel.get(c) || []; }
+function isRepeatReply(c, r) { const n = normalizeReplyText(r); if (!n) return false; const w = new Set(n.split(' ').filter(Boolean)); for (const s of getRecentReplies(c)) { const sn = normalizeReplyText(s); if (!sn) continue; if (n === sn) return true; const sw = new Set(sn.split(' ').filter(Boolean)); let sh = 0; for (const x of w) if (sw.has(x)) sh++; if (sh / Math.max(w.size, sw.size) > 0.7) return true; } return false; }
+function recordReply(c, r) { const l = getRecentReplies(c).slice(); l.push(String(r)); while (l.length > 5) l.shift(); recentRepliesByChannel.set(c, l); }
+function recentRepliesNote(c) { const l = getRecentReplies(c); if (!l.length) return ''; return ' Things you already said recently — do NOT repeat them: ' + l.join(' | '); }
 const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
 const OWNER_USER_ID = '355161009859854336'; // Rafa — built Ghost, runs the server
 const OWNER_USER_IDS = new Set([OWNER_USER_ID, '1145279779680047145']); // Rafa + his alt account hellomynameis21
