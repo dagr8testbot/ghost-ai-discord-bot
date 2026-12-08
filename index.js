@@ -447,10 +447,26 @@ async function transcribeAudio(wavBuffer) {
   return text;
 }
 
+// Gemini native TTS reads EVERYTHING in contents[].parts[].text out loud —
+// an instruction concatenated into that text gets SPOKEN (Dec 8, 2026: Ghost
+// read the sing command aloud before the Dulce chorus). Direction must travel
+// in systemInstruction, never in the speakable text.
+const SING_TTS_INSTRUCTION = 'Sing these lyrics like a song, smooth and playful, in a singing voice.';
+const LEAKED_SING_PREFIX = 'Sing this like a song, smooth and playful, in a singing voice — do not speak it, sing it:';
+// Second line of defense: strip any instruction/command wording out of text
+// before it is synthesized, so a stray instruction can never be spoken.
+function stripTtsInstruction(text) {
+  let out = String(text || '');
+  out = out.split(SING_TTS_INSTRUCTION).join('');
+  out = out.split(LEAKED_SING_PREFIX).join('');
+  out = out.replace(/^(sing|say|speak|read|perform|narrate|chant)[^:]{0,120}:\s*/i, '');
+  return out.trim();
+}
+
 // Text -> speech with Gemini native TTS. Returns a WAV buffer (24kHz mono PCM).
 async function speakText(text) {
   const data = await geminiPost(GEMINI_TTS_MODEL, {
-    contents: [{ parts: [{ text: `${text}` }] }],
+    contents: [{ parts: [{ text: stripTtsInstruction(text) }] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: {
@@ -465,14 +481,16 @@ async function speakText(text) {
   return pcmToWav(Buffer.from(b64, 'base64'), 24000);
 }
 
-// Sing with Gemini native TTS: same voice/path as speakText, but the prompt
-// tells the model to SING the words instead of speaking them. Returns a WAV
-// buffer (24kHz mono PCM). Voice only in spirit — the same WAV is also what
-// gets attached to Abril's text flirts. Singing quality is unproven;
-// Rafa's live test decides whether it lands.
+// Sing with Gemini native TTS: same voice/path as speakText, but the sing
+// direction travels in systemInstruction — never in the speakable text (Dec 8,
+// 2026 it was concatenated into the text and Ghost read the command aloud
+// before the chorus). Returns a WAV buffer (24kHz mono PCM). Voice only in
+// spirit — the same WAV is also what gets attached to Abril's text flirts.
+// Singing quality is unproven; Rafa's live test decides whether it lands.
 async function singText(text) {
   const data = await geminiPost(GEMINI_TTS_MODEL, {
-    contents: [{ parts: [{ text: `Sing this like a song, smooth and playful, in a singing voice — do not speak it, sing it: ${text}` }] }],
+    systemInstruction: { parts: [{ text: SING_TTS_INSTRUCTION }] },
+    contents: [{ parts: [{ text: stripTtsInstruction(text) }] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: {
