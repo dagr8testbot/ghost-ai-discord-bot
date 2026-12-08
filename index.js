@@ -61,15 +61,18 @@ function normalizeReplyText(t) { return String(t || '').toLowerCase().replace(/[
 function getRecentReplies(c) { return recentRepliesByChannel.get(c) || []; }
 function isRepeatReply(c, r) { const n = normalizeReplyText(r); if (!n) return false; const w = new Set(n.split(' ').filter(Boolean)); for (const s of getRecentReplies(c)) { const sn = normalizeReplyText(s); if (!sn) continue; if (n === sn) return true; const sw = new Set(sn.split(' ').filter(Boolean)); let sh = 0; for (const x of w) if (sw.has(x)) sh++; if (sh / Math.max(w.size, sw.size) > 0.7) return true; } return false; }
 function recordReply(c, r) { const l = getRecentReplies(c).slice(); l.push(String(r)); while (l.length > 5) l.shift(); recentRepliesByChannel.set(c, l); }
-// Ghost's own Mexican-slang replies to chewpa414 must not leak into other
-// people's prompts as example text — mask them unless the current speaker
-// is chewpa414 himself. (isRepeatReply still uses the raw list.)
+// Ghost's own Mexican-slang replies to chewpa414 or Abril must not leak into
+// other people's prompts as example text — mask them unless the current
+// speaker is chewpa414 or Abril herself. (isRepeatReply still uses the raw list.)
 const SPANISH_REPLY_RE = /guey|orale|no mames|chido|cabron|simon|mierda|cabr[oó]n|pendejo|coño|joder|hijo de puta|chinga|nel|que pedo/i;
-function recentRepliesNote(c, userId) { const l = getRecentReplies(c); if (!l.length) return ''; const shown = (String(userId) === CHEWPA414_USER_ID) ? l : l.map((r) => SPANISH_REPLY_RE.test(r) ? '[a reply in Mexican slang to chewpa414 — do not repeat it or imitate it]' : r); return ' Things you already said recently — do NOT repeat them: ' + shown.join(' | '); }
+function recentRepliesNote(c, userId) { const l = getRecentReplies(c); if (!l.length) return ''; const shown = MEXICAN_SLANG_USER_IDS.has(String(userId)) ? l : l.map((r) => SPANISH_REPLY_RE.test(r) ? '[a reply in Mexican slang — do not repeat it or imitate it]' : r); return ' Things you already said recently — do NOT repeat them: ' + shown.join(' | '); }
 const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
 const OWNER_USER_ID = '355161009859854336'; // Rafa — built Ghost, runs the server
 const OWNER_USER_IDS = new Set([OWNER_USER_ID, '1145279779680047145']); // Rafa + his alt account hellomynameis21
 const CHEWPA414_USER_ID = '1169810486225809421'; // chewpa414, aka Shrek — auto-roast him when he joins voice
+const ABRIL_USER_ID = '875962323133689900'; // Abril — Mexican too, gets the Mexican-slang mix like chewpa414
+// Users who get Mexican slang mixed with English. Everyone else gets the English-only guard.
+const MEXICAN_SLANG_USER_IDS = new Set([CHEWPA414_USER_ID, ABRIL_USER_ID]);
 // Auto-roast on voice join, pinned in code so a memory summary can never wipe the flag.
 // Only users in this set (or with an AUTO_ROAST_ON_JOIN: true line in their memory row)
 // ever get auto-roasted — Flip is NOT in it and keeps his roast-on-interaction-only rule.
@@ -80,18 +83,20 @@ const ROAST_LOOP_INTERVAL_MS = 60 * 1000; // one roast line about every 60 secon
 const ROAST_LOOP_MAX_MS = 15 * 60 * 1000; // roast loop stops by itself after 15 minutes
 const roastLoops = new Map(); // guildId -> { targetUserId, targetUsername, startedAt, timer, busy }
 
-// ---------- Language scope: Mexican slang is chewpa414-only ----------
+// ---------- Language scope: Mexican slang is chewpa414- and Abril-only, mixed with English ----------
 // The leak: Ghost's Mexican-slang roasts to chewpa414 landed in the shared
 // per-channel history (and in recentRepliesNote), so Groq kept answering
 // in Spanish to everyone else in that channel — and the base prompts even
 // told it to answer in Spanish. Fix: the base prompts say nothing about
-// Spanish at all; the slang instruction is added only for chewpa414, and
-// everyone else gets an explicit English-only note that overrides the
-// Spanish turns already sitting in the channel history.
-const MEXICAN_SLANG_NOTE = ' Talk to him in Mexican slang — guey, orale, no mames, chido, cabron — and curse in Spanish like a native when you talk to him.';
-const ENGLISH_ONLY_NOTE = ' Reply in English only. Do not speak Spanish or Mexican slang, even if the recent conversation was in Spanish — the slang was only for chewpa414, not for this person.';
+// Spanish at all; the slang instruction is added only for chewpa414 and
+// Abril, and everyone else gets an explicit English-only note that overrides
+// the Spanish turns already sitting in the channel history. For chewpa414
+// and Abril the slang is a MIX, not full Spanish every reply — sometimes
+// slang-heavy, sometimes plain English.
+const MEXICAN_SLANG_NOTE = ' Mix it up when you talk to them — sometimes Mexican slang (guey, orale, no mames, chido, cabron), sometimes plain English. Do NOT go full Spanish every reply; vary it, slang-heavy one time, plain English the next.';
+const ENGLISH_ONLY_NOTE = ' Reply in English only. Do not speak Spanish or Mexican slang, even if the recent conversation was in Spanish — the slang was only for chewpa414 and Abril, not for this person.';
 function languageNoteFor(userId) {
-  return String(userId) === CHEWPA414_USER_ID ? MEXICAN_SLANG_NOTE : ENGLISH_ONLY_NOTE;
+  return MEXICAN_SLANG_USER_IDS.has(String(userId)) ? MEXICAN_SLANG_NOTE : ENGLISH_ONLY_NOTE;
 }
 
 // ---------- Persistent memory (Supabase) ----------
