@@ -65,6 +65,16 @@ function recentRepliesNote(c) { const l = getRecentReplies(c); if (!l.length) re
 const FLIPMULA_USER_ID = '1285334059355541291'; // Flip — worst player in the clan
 const OWNER_USER_ID = '355161009859854336'; // Rafa — built Ghost, runs the server
 const OWNER_USER_IDS = new Set([OWNER_USER_ID, '1145279779680047145']); // Rafa + his alt account hellomynameis21
+const CHEWPA414_USER_ID = '1169810486225809421'; // chewpa414, aka Shrek — auto-roast him when he joins voice
+// Auto-roast on voice join, pinned in code so a memory summary can never wipe the flag.
+// Only users in this set (or with an AUTO_ROAST_ON_JOIN: true line in their memory row)
+// ever get auto-roasted — Flip is NOT in it and keeps his roast-on-interaction-only rule.
+const AUTO_ROAST_ON_JOIN_USER_IDS = new Set([CHEWPA414_USER_ID]);
+const AUTO_ROAST_COOLDOWN_MS = 10 * 60 * 1000; // at most one auto-roast per user every 10 minutes
+const lastAutoRoastByUser = new Map(); // userId -> timestamp ms of last auto-roast
+const ROAST_LOOP_INTERVAL_MS = 60 * 1000; // one roast line about every 60 seconds
+const ROAST_LOOP_MAX_MS = 15 * 60 * 1000; // roast loop stops by itself after 15 minutes
+const roastLoops = new Map(); // guildId -> { targetUserId, targetUsername, startedAt, timer, busy }
 
 // ---------- Persistent memory (Supabase) ----------
 // Ghost remembers people across restarts: facts about each user, including
@@ -157,7 +167,9 @@ async function saveMemory(userId, username, facts) {
         // Never let a summary drop an owner note: re-append any old fact line
         // mentioning "owner" that the new facts do not contain.
         const missingOwnerLines = String(oldFacts || '').split('\n').filter((line) => /owner/i.test(line) && !summary.includes(line.trim()));
-        const factsToSave = missingOwnerLines.length ? summary + '\n' + missingOwnerLines.join('\n') : summary;
+        const missingAutoRoastLines = String(oldFacts || '').split('\n').filter((line) => /AUTO_ROAST_ON_JOIN/i.test(line) && !summary.includes(line.trim()));
+        const keptLines = [...missingOwnerLines, ...missingAutoRoastLines];
+        const factsToSave = keptLines.length ? summary + '\n' + keptLines.join('\n') : summary;
         await saveMemory(userId, username, factsToSave);
       }
     } catch (err) {
@@ -510,6 +522,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
 
 // ---------- voice ----------
 function destroyVoiceSession(guildId, reason) {
+  stopRoastLoop(guildId, 'voice session destroyed');
   const session = voiceSessions.get(guildId);
   if (!session) return;
   if (session.aloneTimer) clearTimeout(session.aloneTimer);
@@ -558,6 +571,14 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     return; // stay quiet — no point speaking an error out loud
   }
   if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); let fillerCore = fillerTranscript; while (fillerCore.endsWith('.') || fillerCore.endsWith('!') || fillerCore.endsWith('?')) fillerCore = fillerCore.slice(0, -1); const fillerWords = fillerCore.replaceAll(',', ' ').split(' ').filter(Boolean); const haOnly = fillerCore.replaceAll(' ', '').replaceAll(',', '').replaceAll('.', '').replaceAll('!', ''); const isFiller = ['thank you.', 'thank you', 'thanks for watching', 'yeah', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'and', 'wait', 'hmm', 'uh', 'um', 'mm', 'mhm', 'uh-huh', 'uh huh', 'damn', 'woo', 'oh', 'ah', 'no wait', 'no, wait'].includes(fillerCore) || fillerWords.length > 0 && fillerWords.every(w => w === 'yeah') || fillerWords.length > 1 && fillerWords.every(w => w === 'no') || haOnly.length >= 2 && haOnly.length % 2 === 0 && haOnly.split('ha').join('') === '' || (fillerCore.length < 3 && fillerCore !== 'no'); if (isFiller) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; } 
+  // Roast-loop stop word: the loop target can end it by saying stop/enough in voice.
+  if (session.guildId && roastLoops.has(session.guildId)) {
+    const loop = roastLoops.get(session.guildId);
+    if (loop.targetUserId === userId && /^\s*(stop|enough)\b/i.test(transcript)) {
+      stopRoastLoop(session.guildId, 'target said stop');
+      return;
+    }
+  }
   // Voice lock: while Ghost is locked onto one speaker, ignore everyone else. 
   if (session.lockedUserId && session.lockedUserId !== userId) { 
     if (Date.now() < session.lockExpiresAt) return; 
@@ -670,6 +691,7 @@ const client = new Client({
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildVoiceStates, // needed for voice + alone detection
     GatewayIntentBits.MessageContent, // required to read mentioned messages
+    GatewayIntentBits.GuildMembers, // needed for guildMemberAdd (welcome diss) — ALSO enable Server Members Intent in the Discord Developer Portal, code alone cannot turn it on
   ],
 });
 client.once('ready', async () => {
@@ -691,17 +713,37 @@ client.once('ready', async () => {
       .setName('leave')
       .setDescription('Ghost leaves the voice channel')
       .toJSON(),
+    new SlashCommandBuilder()
+      .setName('roast')
+      .setDescription('Roast someone on a loop, one line a minute (owner only)')
+      .addUserOption((opt) =>
+        opt.setName('user').setDescription('Who to roast').setRequired(true),
+      )
+      .toJSON(),
+    new SlashCommandBuilder()
+      .setName('roaststop')
+      .setDescription('Stop the roast loop (owner only)')
+      .toJSON(),
   ];
   try {
     const rest = new REST({ version: '10' }).setToken(DISCORD_TOKEN);
     await rest.put(Routes.applicationCommands(client.user.id), { body: commands });
-    console.log('Registered /ask, /join, /leave commands.');
+    console.log('Registered /ask, /join, /leave, /roast, /roaststop commands.');
   } catch (err) {
     console.error('Failed to register slash commands:', err.message);
   }
 });
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
+  // Roast-loop stop word in text: the loop target can end it by saying stop/enough.
+  if (message.guildId && roastLoops.has(message.guildId)) {
+    const loop = roastLoops.get(message.guildId);
+    if (loop.targetUserId === message.author.id && /^\s*(stop|enough)\b/i.test(message.content || '')) {
+      stopRoastLoop(message.guildId, 'target said stop');
+      await message.reply('Fine. Roast loop off.').catch(() => {});
+      return;
+    }
+  }
   if (!message.mentions.has(client.user)) return; // mentions only — never all messages
   // Strip the @mention(s) so the AI sees just the question.
   const question = message.content.replace(/<@!?\d+>/g, '').trim();
@@ -761,6 +803,7 @@ client.on('interactionCreate', async (interaction) => {
       connection,
       player,
       textChannelId: interaction.channelId,
+      guildId: interaction.guildId,
       aloneTimer: null,
       activeSpeakers: new Set(),
     };
@@ -791,6 +834,45 @@ client.on('interactionCreate', async (interaction) => {
     await interaction.reply('Ghost out.');
     return;
   }
+  if (interaction.commandName === 'roast') {
+    if (!OWNER_USER_IDS.has(interaction.user.id)) {
+      await interaction.reply({ content: 'Only Rafa can do that.', ephemeral: true });
+      return;
+    }
+    const target = interaction.options.getUser('user', true);
+    if (OWNER_USER_IDS.has(target.id)) {
+      await interaction.reply({ content: 'I do not roast my owner.', ephemeral: true });
+      return;
+    }
+    if (!voiceSessions.has(interaction.guildId)) {
+      await interaction.reply({ content: 'I need to be in a voice channel first — use /join.', ephemeral: true });
+      return;
+    }
+    const result = await startRoastLoop(interaction.guildId, target.id, target.username);
+    if (!result.ok && result.reason === 'target-not-here') {
+      await interaction.reply({ content: `${target.username} is not in my voice channel right now.`, ephemeral: true });
+      return;
+    }
+    if (!result.ok && result.reason === 'no-material') {
+      await interaction.reply({ content: `I got nothing on ${target.username} — give me something to work with first.`, ephemeral: true });
+      return;
+    }
+    if (!result.ok) {
+      await interaction.reply({ content: 'Could not start the roast loop.', ephemeral: true });
+      return;
+    }
+    await interaction.reply(`Roast loop on ${target.username} — one line every minute, 15 minutes max. /roaststop to end it.`);
+    return;
+  }
+  if (interaction.commandName === 'roaststop') {
+    if (!OWNER_USER_IDS.has(interaction.user.id)) {
+      await interaction.reply({ content: 'Only Rafa can do that.', ephemeral: true });
+      return;
+    }
+    const stopped = stopRoastLoop(interaction.guildId, '/roaststop');
+    await interaction.reply(stopped ? 'Roast loop off.' : 'No roast loop running.');
+    return;
+  }
 });
 
 // Alone detection: if the bot ends up alone in voice, start the 5-minute timer.
@@ -808,6 +890,176 @@ client.on('voiceStateUpdate', (oldState, newState) => {
     clearTimeout(session.aloneTimer);
     session.aloneTimer = null;
   }
+});
+// ---------- Auto-roast on voice join ----------
+// When someone with the AUTO_ROAST_ON_JOIN flag joins a voice channel Ghost
+// is already in, Ghost roasts them out loud once (Mexican slang for chewpa414).
+// Only flagged users ever get this — Flip is not flagged and keeps his
+// roast-on-interaction-only rule. Cooldown: one auto-roast per user per 10 min.
+async function maybeAutoRoastOnJoin(guildId, member) {
+  if (!member || member.user.bot) return;
+  const userId = member.user.id;
+  if (OWNER_USER_IDS.has(userId)) return; // never roast Rafa
+  const session = voiceSessions.get(guildId);
+  if (!session) return;
+  if (session.player.state.status === AudioPlayerStatus.Playing) return;
+  const last = lastAutoRoastByUser.get(userId) || 0;
+  if (Date.now() - last < AUTO_ROAST_COOLDOWN_MS) return;
+  const facts = await getMemory(userId);
+  const hasFlag = AUTO_ROAST_ON_JOIN_USER_IDS.has(userId) || /AUTO_ROAST_ON_JOIN:\s*true/i.test(facts || '');
+  if (!hasFlag) return;
+  if (!/roast material/i.test(facts || '')) return;
+  lastAutoRoastByUser.set(userId, Date.now());
+  const username = member.user.username || 'someone';
+  console.log(`Auto-roasting ${username} on voice join`);
+  const roastPrompt = `${VOICE_SYSTEM_PROMPT} The person who just joined the voice call is ${username}. Roast him out loud right now — one brutal line, then stop. What you remember about ${username}: ${facts} Talk to him in Mexican slang — guey, orale, no mames, chido, cabron. Use the roast material you remember about him.`;
+  let roast;
+  try {
+    roast = await askGroqWithRefusalRetry(session.textChannelId, `Roast ${username} out loud in Mexican slang for joining the voice call`, { systemPrompt: roastPrompt, maxTokens: MAX_VOICE_TOKENS });
+    if (isRepeatReply(session.textChannelId, roast)) {
+      console.log('Auto-roast repeat detected, retrying once');
+      roast = await askGroqWithRefusalRetry(session.textChannelId, `Roast ${username} out loud in Mexican slang for joining the voice call`, { systemPrompt: roastPrompt, maxTokens: MAX_VOICE_TOKENS });
+    }
+  } catch (err) {
+    console.error('Auto-roast AI error:', err.message);
+    return;
+  }
+  if (!roast) return;
+  recordReply(session.textChannelId, roast);
+  pushHistory(session.textChannelId, 'model', roast);
+  try {
+    const wavBuffer = await speakText(roast);
+    const resource = createAudioResource(Readable.from([wavBuffer]), { inputType: StreamType.Arbitrary });
+    session.player.once(AudioPlayerStatus.Idle, () => { try { session.player.stop(); if (typeof resource.destroy === 'function') resource.destroy(); } catch (err) { console.error('Idle cleanup error:', err.message); } });
+    session.player.play(resource);
+  } catch (err) {
+    console.error('Auto-roast TTS error:', err.message);
+  }
+}
+client.on('voiceStateUpdate', (oldState, newState) => {
+  const guildId = (newState.guild || oldState.guild).id;
+  const session = voiceSessions.get(guildId);
+  if (!session) return;
+  const botChannelId = session.connection.joinConfig.channelId;
+  if (!botChannelId) return;
+  // Roast loop ends the moment its target leaves Ghost's voice channel.
+  if (roastLoops.has(guildId)) {
+    const loop = roastLoops.get(guildId);
+    if (oldState.channelId === botChannelId && newState.channelId !== botChannelId && oldState.member?.user?.id === loop.targetUserId) {
+      stopRoastLoop(guildId, 'target left voice');
+      return;
+    }
+  }
+  if (newState.channelId !== botChannelId) return; // not joining Ghost's channel
+  if (oldState.channelId === botChannelId) return; // already here — mute/deafen, not a join
+  maybeAutoRoastOnJoin(guildId, newState.member).catch((err) => console.error('Auto-roast error:', err.message));
+});
+// ---------- Owner roast loop (/roast + /roaststop) ----------
+// Rafa (or his alt) can start a loop that roasts a target once a minute in
+// voice, using only that target's seeded roast material from their memory row.
+// It only runs while Ghost is in voice with the target in the same channel,
+// stops when the target leaves, when Ghost leaves, on /roaststop, when the
+// target says "stop" or "enough", or after 15 minutes — whichever comes first.
+function stopRoastLoop(guildId, reason) {
+  const loop = roastLoops.get(guildId);
+  if (!loop) return false;
+  if (loop.timer) clearInterval(loop.timer);
+  roastLoops.delete(guildId);
+  console.log(`Roast loop stopped in guild ${guildId} (${reason})`);
+  return true;
+}
+async function startRoastLoop(guildId, targetUserId, targetUsername) {
+  const session = voiceSessions.get(guildId);
+  if (!session) return { ok: false, reason: 'not-in-voice' };
+  const botChannelId = session.connection.joinConfig.channelId;
+  const member = await client.guilds.cache.get(guildId)?.members.fetch(targetUserId).catch(() => null);
+  if (!member || member.voice.channelId !== botChannelId) return { ok: false, reason: 'target-not-here' };
+  const facts = await getMemory(targetUserId);
+  if (!/roast material/i.test(facts || '')) return { ok: false, reason: 'no-material' };
+  if (roastLoops.has(guildId)) stopRoastLoop(guildId, 'replaced by new loop');
+  const loop = { targetUserId, targetUsername, startedAt: Date.now(), timer: null, busy: false };
+  loop.timer = setInterval(() => { roastLoopTick(guildId).catch((err) => console.error('Roast loop tick error:', err.message)); }, ROAST_LOOP_INTERVAL_MS);
+  roastLoops.set(guildId, loop);
+  // First roast fires right away instead of waiting a full minute.
+  roastLoopTick(guildId).catch((err) => console.error('Roast loop tick error:', err.message));
+  console.log(`Roast loop started in guild ${guildId} on ${targetUsername}`);
+  return { ok: true };
+}
+async function roastLoopTick(guildId) {
+  const loop = roastLoops.get(guildId);
+  if (!loop || loop.busy) return;
+  const session = voiceSessions.get(guildId);
+  if (!session) { stopRoastLoop(guildId, 'no voice session'); return; }
+  if (Date.now() - loop.startedAt >= ROAST_LOOP_MAX_MS) { stopRoastLoop(guildId, '15 minute max reached'); return; }
+  const botChannelId = session.connection.joinConfig.channelId;
+  const member = await client.guilds.cache.get(guildId)?.members.fetch(loop.targetUserId).catch(() => null);
+  if (!member || member.voice.channelId !== botChannelId) { stopRoastLoop(guildId, 'target left voice'); return; }
+  if (session.player.state.status === AudioPlayerStatus.Playing) return;
+  const facts = await getMemory(loop.targetUserId);
+  if (!/roast material/i.test(facts || '')) { stopRoastLoop(guildId, 'no roast material'); return; }
+  loop.busy = true;
+  try {
+    const roastPrompt = `${VOICE_SYSTEM_PROMPT} The person you are roasting right now is ${loop.targetUsername}. Roast him out loud — one brutal line, then stop. What you remember about ${loop.targetUsername}: ${facts} Use the roast material you remember about him.`;
+    let roast = await askGroqWithRefusalRetry(session.textChannelId, `Roast ${loop.targetUsername} out loud`, { systemPrompt: roastPrompt, maxTokens: MAX_VOICE_TOKENS });
+    if (isRepeatReply(session.textChannelId, roast)) {
+      console.log('Roast loop repeat detected, retrying once');
+      roast = await askGroqWithRefusalRetry(session.textChannelId, `Roast ${loop.targetUsername} out loud`, { systemPrompt: roastPrompt, maxTokens: MAX_VOICE_TOKENS });
+    }
+    if (!roast) return;
+    recordReply(session.textChannelId, roast);
+    pushHistory(session.textChannelId, 'model', roast);
+    try {
+      const wavBuffer = await speakText(roast);
+      const resource = createAudioResource(Readable.from([wavBuffer]), { inputType: StreamType.Arbitrary });
+      session.player.once(AudioPlayerStatus.Idle, () => { try { session.player.stop(); if (typeof resource.destroy === 'function') resource.destroy(); } catch (err) { console.error('Idle cleanup error:', err.message); } });
+      session.player.play(resource);
+    } catch (err) {
+      console.error('Roast loop TTS error:', err.message);
+    }
+  } catch (err) {
+    console.error('Roast loop AI error:', err.message);
+  } finally {
+    loop.busy = false;
+  }
+}
+// ---------- Server-join welcome diss (chewpa414 only) ----------
+// When chewpa414 joins the server, Ghost posts a welcome diss in the guild's
+// system channel, roasting him for having been kicked out before by Alex
+// Conditioner ("papi conditioner"). Flag-gated like the auto-roast: only
+// chewpa414 ever gets this, once per join.
+// NOTE: guildMemberAdd needs the GuildMembers privileged intent. It is enabled
+// in code, but it ALSO has to be switched on in the Discord Developer Portal
+// (Bot > Privileged Gateway Intents > Server Members Intent) — code alone
+// cannot turn it on, and until then this handler will never fire.
+async function welcomeDissOnJoin(member) {
+  if (!member || member.user.bot) return;
+  if (member.user.id !== CHEWPA414_USER_ID) return; // only Shrek
+  const facts = await getMemory(member.user.id);
+  const hasFlag = AUTO_ROAST_ON_JOIN_USER_IDS.has(member.user.id) || /AUTO_ROAST_ON_JOIN:\s*true/i.test(facts || '');
+  if (!hasFlag) return;
+  const channel = member.guild.systemChannel;
+  if (!channel || !channel.isTextBased()) return;
+  const username = member.user.username || 'someone';
+  console.log(`Welcome diss for ${username} on server join`);
+  const dissPrompt = `${SYSTEM_PROMPT} ${username} just joined the Discord server. Welcome him back with a roast — one or two short brutal lines, then stop. What you remember about ${username}: ${facts} He got kicked out of this server before by Alex Conditioner, who Rafa calls "papi conditioner" — roast him about crawling back after papi conditioner kicked him out. Talk to him in Mexican slang — guey, orale, no mames, chido, cabron.`;
+  let diss;
+  try {
+    diss = await askGroqWithRefusalRetry(channel.id, `Welcome ${username} back to the server with a roast`, { systemPrompt: dissPrompt, maxTokens: MAX_OUTPUT_TOKENS });
+    if (isRepeatReply(channel.id, diss)) {
+      console.log('Welcome diss repeat detected, retrying once');
+      diss = await askGroqWithRefusalRetry(channel.id, `Welcome ${username} back to the server with a roast`, { systemPrompt: dissPrompt, maxTokens: MAX_OUTPUT_TOKENS });
+    }
+  } catch (err) {
+    console.error('Welcome diss AI error:', err.message);
+    return;
+  }
+  if (!diss) return;
+  recordReply(channel.id, diss);
+  pushHistory(channel.id, 'model', diss);
+  await channel.send(diss).catch((err) => console.error('Welcome diss send error:', err.message));
+}
+client.on('guildMemberAdd', (member) => {
+  welcomeDissOnJoin(member).catch((err) => console.error('Welcome diss error:', err.message));
 });
 client.on('error', (err) => console.error('Discord client error:', err.message));
 client.login(DISCORD_TOKEN).catch((err) => {
