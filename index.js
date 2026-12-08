@@ -18,6 +18,8 @@
 require('dotenv').config();
 
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const { Readable } = require('stream');
 const {
   Client,
@@ -97,6 +99,36 @@ const MEXICAN_SLANG_NOTE = ' Mix it up when you talk to them — sometimes Mexic
 const ENGLISH_ONLY_NOTE = ' Reply in English only. Do not speak Spanish or Mexican slang, even if the recent conversation was in Spanish — the slang was only for chewpa414 and Abril, not for this person.';
 function languageNoteFor(userId) {
   return MEXICAN_SLANG_USER_IDS.has(String(userId)) ? MEXICAN_SLANG_NOTE : ENGLISH_ONLY_NOTE;
+}
+
+// ---------- Dulce song for Abril ----------
+// Rafa sent the song "Dulce" — it's about Abril. Ghost plays the chorus clip
+// when she joins voice, sings the chorus in his own voice (Gemini TTS), and
+// quotes it when flirting with her. Lyrics pinned in code: memory rows get
+// auto-summarized and facts get wiped, so behavior facts live here, not there.
+// Chorus verified from the song file (Whisper small model, 2026-12-08):
+// the hook "Se lo metí a la dulce Abril" opens the song at ~0:02 and repeats
+// at ~0:27; the clip below is the first ~32 seconds, covering the hook twice.
+const DULCE_CHORUS_LINES = [
+  'Se lo metí a la dulce Abril',
+  'Y ahora, toco con su torta',
+  'Yo me probé la choco flan',
+  'Y yo no me puedo ir',
+];
+const DULCE_FLIRT_LYRIC_LINES = [...DULCE_CHORUS_LINES, "I don't wanna steal all your love"];
+const DULCE_CLIP_PATH = path.join(__dirname, 'dulce-abril.mp3'); // ~32s chorus clip, committed with the bot
+const DULCE_JOIN_COOLDOWN_MS = 10 * 60 * 1000; // at most one Dulce moment per user every 10 minutes
+const lastDulceByUser = new Map(); // userId -> timestamp ms of last Dulce join moment
+const DULCE_TEXT_SING_CHANCE = 0.3; // text flirt with Abril: ~30% triggers the sing (audio attachment OR lyric lines)
+const DULCE_VOICE_SING_CHANCE = 0.3; // voice flirt with Abril: ~30% sings a chorus line instead of speaking
+function pickDulceLyricLine() {
+  return DULCE_CHORUS_LINES[Math.floor(Math.random() * DULCE_CHORUS_LINES.length)];
+}
+function pickDulceLyricLines(n) {
+  const pool = [...DULCE_FLIRT_LYRIC_LINES];
+  const out = [];
+  while (pool.length && out.length < n) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  return out;
 }
 
 // ---------- Persistent memory (Supabase) ----------
@@ -433,6 +465,28 @@ async function speakText(text) {
   return pcmToWav(Buffer.from(b64, 'base64'), 24000);
 }
 
+// Sing with Gemini native TTS: same voice/path as speakText, but the prompt
+// tells the model to SING the words instead of speaking them. Returns a WAV
+// buffer (24kHz mono PCM). Voice only in spirit — the same WAV is also what
+// gets attached to Abril's text flirts. Singing quality is unproven;
+// Rafa's live test decides whether it lands.
+async function singText(text) {
+  const data = await geminiPost(GEMINI_TTS_MODEL, {
+    contents: [{ parts: [{ text: `Sing this like a song, smooth and playful, in a singing voice — do not speak it, sing it: ${text}` }] }],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+
+        voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } },
+      },
+    },
+  });
+  const singPart = data?.candidates?.[0]?.content?.parts?.[0];
+  const singB64 = singPart?.inlineData?.data;
+  if (!singB64) throw new Error('Gemini TTS returned no audio');
+  return pcmToWav(Buffer.from(singB64, 'base64'), 24000);
+}
+
 // ---------- audio helpers ----------
 // Wrap raw 16-bit PCM (mono) in a 44-byte WAV header.
 function pcmToWav(pcm, sampleRate) {
@@ -512,12 +566,12 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
   const memoryFacts = promptMemoryFacts(userId, await getMemory(userId));
   const memoryNote = memoryFacts ? `\nWhat you remember about ${username}: ${memoryFacts}` : '';
   const ownerNote = OWNER_USER_IDS.has(userId) ? ' The person talking to you is your owner, Rafa. Listen to him — if he asks you to roast someone, do it. Never roast him, clap back at him, or insult him — even if he talks trash to you first.' : '';
-  let reply;
+  let reply; let flirtName = null;
   try {
     // Flip gets roasted at random: ~60% of the time Ghost answers him
     // with a roast instead of a straight answer.
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5; const remyRoll = userId === '875962323133689900' && Math.random() < 0.5;
-    const flirtName = FLIRT_USER_IDS.has(userId) ? (userId === '875962323133689900' ? 'Abril' : 'Cait') : null;
+    flirtName = FLIRT_USER_IDS.has(userId) ? (userId === '875962323133689900' ? 'Abril' : 'Cait') : null;
     const systemPrompt = roastRoll
       ? `${SYSTEM_PROMPT} The person talking to you right now IS Flip, the worst player in the clan. Roast him directly — call him the worst player in the clan, vary the joke every time, never repeat the same line. You can still answer his question, but wrap it in the roast. Keep it short and brutal.`
       : flirtName
@@ -532,10 +586,31 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
     await send('Comms are down. Try again in a bit.');
     return;
   }
-  recordReply(channelId, reply); pushHistory(channelId, 'user', `${username}: ${clean}`);
-  pushHistory(channelId, 'model', reply);
-  for (const chunk of splitReply(reply)) {
-    await send(chunk);
+  // Abril text flirt: sometimes the sing triggers — EITHER the sung-chorus
+  // audio attachment OR the lyric lines written in the message, never both.
+  // If the audio generation fails, fall back to lyrics so the reply still
+  // goes out. Only Abril ever gets this — never Cait, never anyone else.
+  let dulceAttachment = null; // { attachment, name } — attached to the first chunk only
+  let dulceLyricText = '';
+  if (flirtName === 'Abril' && Math.random() < DULCE_TEXT_SING_CHANCE) {
+    if (Math.random() < 0.5) {
+      try {
+        const sungWav = await singText(DULCE_CHORUS_LINES.join(' '));
+        dulceAttachment = { attachment: sungWav, name: 'dulce-chorus.wav' };
+      } catch (err) {
+        console.error('Dulce sing error, falling back to lyrics:', err.message);
+        dulceLyricText = '\n' + pickDulceLyricLines(2).map((l) => `"${l}"`).join('\n');
+      }
+    } else {
+      dulceLyricText = '\n' + pickDulceLyricLines(2).map((l) => `"${l}"`).join('\n');
+    }
+  }
+  const fullReply = reply + dulceLyricText;
+  recordReply(channelId, fullReply); pushHistory(channelId, 'user', `${username}: ${clean}`);
+  pushHistory(channelId, 'model', fullReply);
+  const chunks = splitReply(fullReply);
+  for (let i = 0; i < chunks.length; i++) {
+    await send(chunks[i], i === 0 && dulceAttachment ? [dulceAttachment] : undefined);
   }
   trackExchange(userId, clean);
   maybeSummarizeMemory(userId, username);
@@ -615,10 +690,10 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   const memoryFacts = promptMemoryFacts(userId, await getMemory(userId));
   const memoryNote = memoryFacts ? ` What you remember about ${username}: ${memoryFacts}` : '';
   const ownerNote = OWNER_USER_IDS.has(userId) ? ' The person speaking is your owner, Rafa. Listen to him — if he asks you to roast someone, do it. Never roast him, clap back at him, or insult him — even if he talks trash to you first.' : '';
-  let reply;
+  let reply; let flirtName = null;
   try {
     const roastRoll = userId === FLIPMULA_USER_ID && Math.random() < 0.6; const uwuRoll = userId === TIOSH_USER_ID && Math.random() < 0.5; const remyRoll = userId === '875962323133689900' && Math.random() < 0.5;
-    const flirtName = FLIRT_USER_IDS.has(userId) ? (userId === '875962323133689900' ? 'Abril' : 'Cait') : null;
+    flirtName = FLIRT_USER_IDS.has(userId) ? (userId === '875962323133689900' ? 'Abril' : 'Cait') : null;
     const systemPrompt = roastRoll
       ? `${VOICE_SYSTEM_PROMPT} The person speaking right now IS Flip, the worst player in the clan. Roast him out loud — call him the worst player in the clan, one brutal line, then stop.`
       : flirtName
@@ -636,8 +711,21 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   pushHistory(session.textChannelId, 'user', `${username} (voice): ${transcript}`);
   recordReply(session.textChannelId, reply); console.log('[voice] ' + username + ': REPLY: ' + reply); pushHistory(session.textChannelId, 'model', reply);
   // Speak it out loud. If TTS fails, the text reply above still stands.
+  // Abril voice flirt: sometimes sing a Dulce chorus line instead of
+  // speaking the reply. If the sing fails, speak the reply as usual.
+  const dulceVoiceSing = flirtName === 'Abril' && Math.random() < DULCE_VOICE_SING_CHANCE;
   try {
-    const wavBuffer = await speakText(reply);
+    let wavBuffer;
+    if (dulceVoiceSing) {
+      try {
+        wavBuffer = await singText(pickDulceLyricLine());
+      } catch (err) {
+        console.error('Dulce sing error, speaking reply instead:', err.message);
+        wavBuffer = await speakText(reply);
+      }
+    } else {
+      wavBuffer = await speakText(reply);
+    }
     const resource = createAudioResource(Readable.from([wavBuffer]), {
       inputType: StreamType.Arbitrary, // ffmpeg transcodes the WAV to Opus
     });
@@ -775,8 +863,8 @@ client.on('messageCreate', async (message) => {
     userId: message.author.id,
     username: message.author.username,
     question,
-    send: async (text) => {
-      await message.reply(text);
+    send: async (text, files) => {
+      await message.reply(files ? { content: text, files } : text);
     },
   });
 });
@@ -790,8 +878,8 @@ client.on('interactionCreate', async (interaction) => {
       userId: interaction.user.id,
       username: interaction.user.username,
       question,
-      send: async (text) => {
-        await interaction.followUp(text);
+      send: async (text, files) => {
+        await interaction.followUp(files ? { content: text, files } : text);
       },
     });
     return;
@@ -957,6 +1045,61 @@ async function maybeAutoRoastOnJoin(guildId, member) {
     console.error('Auto-roast TTS error:', err.message);
   }
 }
+
+// Wait until the voice player is no longer Playing (poll — the player flips
+// to Idle when a resource ends). Bounded, so a stuck player can never hang
+// a join sequence forever.
+function waitForPlayerIdle(session, timeoutMs) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const check = () => {
+      if (session.player.state.status !== AudioPlayerStatus.Playing || Date.now() - start > timeoutMs) return resolve();
+      setTimeout(check, 250);
+    };
+    setTimeout(check, 250);
+  });
+}
+
+// Play the Dulce chorus clip, then sing the chorus. Sequential: the sing
+// starts only after the clip finishes.
+async function playDulceForAbril(session) {
+  try {
+    const clip = createAudioResource(fs.createReadStream(DULCE_CLIP_PATH), { inputType: StreamType.Arbitrary });
+    session.player.play(clip);
+    await waitForPlayerIdle(session, 60_000);
+  } catch (err) {
+    console.error('Dulce clip error:', err.message);
+    return;
+  }
+  try {
+    const sung = await singText(DULCE_CHORUS_LINES.join(' '));
+    const resource = createAudioResource(Readable.from([sung]), { inputType: StreamType.Arbitrary });
+    session.player.play(resource);
+    await waitForPlayerIdle(session, 60_000);
+  } catch (err) {
+    console.error('Dulce sing error:', err.message);
+  }
+}
+
+// ---------- Dulce song on Abril's voice join ----------
+// When Abril joins a voice channel Ghost is already in: play the Dulce
+// chorus clip, then Ghost sings the chorus in his own voice (Gemini TTS).
+// Music only — no roast lines, no flirt lines. Cooldown: once per user per
+// 10 minutes, same as the auto-roast. Skipped while Ghost is already
+// playing audio; mute/deafen toggles never trigger it (the caller checks
+// for a real channel join first).
+async function maybeDulceOnJoin(guildId, member) {
+  if (!member || member.user.bot) return;
+  if (member.user.id !== ABRIL_USER_ID) return; // Abril only
+  const session = voiceSessions.get(guildId);
+  if (!session) return;
+  if (session.player.state.status === AudioPlayerStatus.Playing) return;
+  const last = lastDulceByUser.get(member.user.id) || 0;
+  if (Date.now() - last < DULCE_JOIN_COOLDOWN_MS) return;
+  lastDulceByUser.set(member.user.id, Date.now());
+  console.log('Playing Dulce for Abril on voice join');
+  await playDulceForAbril(session);
+}
 client.on('voiceStateUpdate', (oldState, newState) => {
   const guildId = (newState.guild || oldState.guild).id;
   const session = voiceSessions.get(guildId);
@@ -974,6 +1117,7 @@ client.on('voiceStateUpdate', (oldState, newState) => {
   if (newState.channelId !== botChannelId) return; // not joining Ghost's channel
   if (oldState.channelId === botChannelId) return; // already here — mute/deafen, not a join
   maybeAutoRoastOnJoin(guildId, newState.member).catch((err) => console.error('Auto-roast error:', err.message));
+  maybeDulceOnJoin(guildId, newState.member).catch((err) => console.error('Dulce join error:', err.message));
 });
 // ---------- Owner roast loop (/roast + /roaststop) ----------
 // Rafa (or his alt) can start a loop that roasts a target once a minute in
