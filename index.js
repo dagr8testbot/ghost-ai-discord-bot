@@ -102,13 +102,14 @@ function languageNoteFor(userId) {
 }
 
 // ---------- Dulce song for Abril ----------
-// Rafa sent the song "Dulce" — it's about Abril. Ghost plays the chorus clip
-// when she joins voice, sings the chorus in his own voice (Gemini TTS), and
-// quotes it when flirting with her. Lyrics pinned in code: memory rows get
-// auto-summarized and facts get wiped, so behavior facts live here, not there.
-// Chorus verified from the song file (Whisper small model, 2026-12-08):
-// the hook "Se lo metí a la dulce Abril" opens the song at ~0:02 and repeats
-// at ~0:27; the clip below is the first ~32 seconds, covering the hook twice.
+// Rafa sent the song "Dulce" — it's about Abril. Ghost SINGS the chorus in
+// his own voice (Gemini TTS) when she joins voice — the song clip is NOT
+// played anymore (Rafa, Dec 8, 2026: sing it instead of playing the song).
+// He also quotes it when flirting with her. Lyrics pinned in code: memory
+// rows get auto-summarized and facts get wiped, so behavior facts live here,
+// not there. Chorus verified from the song file (Whisper small model,
+// 2026-12-08): the hook "Se lo metí a la dulce Abril" opens the song at
+// ~0:02 and repeats at ~0:27.
 const DULCE_CHORUS_LINES = [
   'Se lo metí a la dulce Abril',
   'Y ahora, toco con su torta',
@@ -116,7 +117,6 @@ const DULCE_CHORUS_LINES = [
   'Y yo no me puedo ir',
 ];
 const DULCE_FLIRT_LYRIC_LINES = [...DULCE_CHORUS_LINES, "I don't wanna steal all your love"];
-const DULCE_CLIP_PATH = path.join(__dirname, 'dulce-abril.mp3'); // ~32s chorus clip, committed with the bot
 const DULCE_JOIN_COOLDOWN_MS = 10 * 60 * 1000; // at most one Dulce moment per user every 10 minutes
 const lastDulceByUser = new Map(); // userId -> timestamp ms of last Dulce join moment
 const DULCE_TEXT_SING_CHANCE = 0.3; // text flirt with Abril: ~30% triggers the sing (audio attachment OR lyric lines)
@@ -1078,30 +1078,22 @@ function waitForPlayerIdle(session, timeoutMs) {
   });
 }
 
-// Play the Dulce chorus clip, then sing the chorus. Sequential: the sing
-// starts only after the clip finishes.
-async function playDulceForAbril(session) {
-  try {
-    const clip = createAudioResource(fs.createReadStream(DULCE_CLIP_PATH), { inputType: StreamType.Arbitrary });
-    session.player.play(clip);
-    await waitForPlayerIdle(session, 60_000);
-  } catch (err) {
-    console.error('Dulce clip error:', err.message);
-    return;
-  }
-  try {
-    const sung = await singText(DULCE_CHORUS_LINES.join(' '));
-    const resource = createAudioResource(Readable.from([sung]), { inputType: StreamType.Arbitrary });
-    session.player.play(resource);
-    await waitForPlayerIdle(session, 60_000);
-  } catch (err) {
-    console.error('Dulce sing error:', err.message);
-  }
+// Sing the Dulce chorus in Ghost's own voice (Gemini TTS). No song clip is
+// played anymore — Rafa asked Dec 8, 2026 to sing it instead of playing it.
+async function singDulceForAbril(session) {
+    try {
+          const sung = await singText(DULCE_CHORUS_LINES.join(' '));
+          const resource = createAudioResource(Readable.from([sung]), { inputType: StreamType.Arbitrary });
+          session.player.play(resource);
+          await waitForPlayerIdle(session, 60_000);
+    } catch (err) {
+          console.error('Dulce sing error:', err.message);
+    }
 }
 
 // ---------- Dulce song on Abril's voice join ----------
-// When Abril joins a voice channel Ghost is already in: play the Dulce
-// chorus clip, then Ghost sings the chorus in his own voice (Gemini TTS).
+// When Abril joins a voice channel Ghost is already in: Ghost sings the
+// chorus in his own voice (Gemini TTS). No song clip is played.
 // Music only — no roast lines, no flirt lines. Cooldown: once per user per
 // 10 minutes, same as the auto-roast. Skipped while Ghost is already
 // playing audio; mute/deafen toggles never trigger it (the caller checks
@@ -1115,8 +1107,8 @@ async function maybeDulceOnJoin(guildId, member) {
   const last = lastDulceByUser.get(member.user.id) || 0;
   if (Date.now() - last < DULCE_JOIN_COOLDOWN_MS) return;
   lastDulceByUser.set(member.user.id, Date.now());
-  console.log('Playing Dulce for Abril on voice join');
-  await playDulceForAbril(session);
+  console.log('Singing Dulce for Abril on voice join');
+    await singDulceForAbril(session);
 }
 client.on('voiceStateUpdate', (oldState, newState) => {
   const guildId = (newState.guild || oldState.guild).id;
