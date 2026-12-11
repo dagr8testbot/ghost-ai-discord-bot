@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-07",
+  "updated": "2026-12-11",
   "source": "WZStats (wzstats.gg) via MW4 loadout tracker baseline",
   "weapons": [
     {
@@ -985,7 +985,18 @@
           "Laser": "QFL-S4.5"
         }
       },
-      "wz": null
+      "wz": {
+        "tier": "META",
+        "rank": 5,
+        "build": "CLOSE RANGE",
+        "attachments": {
+          "Muzzle": "FTAC LTS-707",
+          "Barrel": "XRK REV-1200",
+          "Underbarrel": "MIRE-50 TAC GRIP",
+          "Magazine": "30 ROUND DRUM",
+          "Laser": "QFL-S4.5"
+    }
+      }
     }
   ]
 }
