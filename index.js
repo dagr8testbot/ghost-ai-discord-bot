@@ -524,7 +524,7 @@ async function singText(text) {
   // is not enabled for this model", seen live Dec 14, 2026) — style direction
   // goes in the prompt text instead, Gemini TTS style-prompt format.
   const data = await geminiPost(GEMINI_TTS_MODEL, {
-    contents: [{ parts: [{ text: 'Sing smoothly and playfully, like a song: ' + stripTtsInstruction(text) }] }],
+    contents: [{ parts: [{ text: '[singing smoothly and playfully] ' + stripTtsInstruction(text) }] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: {
