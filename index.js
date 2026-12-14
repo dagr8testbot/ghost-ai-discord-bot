@@ -705,10 +705,10 @@ function isBotAlone(channel) {
 async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   const pcm48k = Buffer.concat(pcmChunks);
   const seconds = pcm48k.length / 2 / 2 / 48000; // bytes -> stereo samples -> seconds
-  if (seconds < 0.5) return; // too short — probably a click or noise
-  if (seconds > MAX_VOICE_SECONDS) return; // too long — ignore
+  if (seconds < 0.5) { console.log(`Voice: ignoring too-short utterance (${seconds.toFixed(2)}s) from ${username}`); return; }
+  if (seconds > MAX_VOICE_SECONDS) { console.log(`Voice: ignoring too-long utterance (${seconds.toFixed(1)}s) from ${username}`); return; }
   // Don't talk over the bot, and don't let one person spam it.
-  if (session.player.state.status === AudioPlayerStatus.Playing) return;
+  if (session.player.state.status === AudioPlayerStatus.Playing) { console.log(`Voice: ignoring ${username} — player still Playing`); return; }
   const textChannel = await client.channels.fetch(session.textChannelId).catch(() => null);
   let transcript;
   try {
@@ -729,7 +729,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   }
   // Voice lock: while Ghost is locked onto one speaker, ignore everyone else. 
   if (session.lockedUserId && session.lockedUserId !== userId) { 
-    if (Date.now() < session.lockExpiresAt) return; 
+    if (Date.now() < session.lockExpiresAt) { console.log(`Voice: ignoring ${username} — locked to another speaker`); return; } 
     session.lockedUserId = null; 
   } if (!/\bghost\b/i.test(transcript)) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; } 
   session.lockedUserId = userId; 
@@ -823,11 +823,19 @@ function attachVoiceListeners(session, guildId) {
     const decoder = new prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 });
     const pcmChunks = [];
     const pcmStream = opusStream.pipe(decoder);
+    const speakerWatchdog = setTimeout(() => {
+      if (session.activeSpeakers.delete(userId)) {
+        console.log(`Voice: cleared stuck activeSpeaker ${userId} after 50s with no stream end`);
+        try { opusStream.destroy(); } catch {}
+      }
+    }, 50_000);
     pcmStream.on('data', (chunk) => pcmChunks.push(chunk));
     pcmStream.on('error', () => {
+      clearTimeout(speakerWatchdog);
       session.activeSpeakers.delete(userId);
     });
     pcmStream.on('end', async () => {
+      clearTimeout(speakerWatchdog);
       session.activeSpeakers.delete(userId);
       const member = await client.guilds.cache
         .get(guildId)
