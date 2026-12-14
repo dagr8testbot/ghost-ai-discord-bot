@@ -520,9 +520,11 @@ async function speakText(text) {
 // spirit — the same WAV is also what gets attached to Abril's text flirts.
 // Singing quality is unproven; Rafa's live test decides whether it lands.
 async function singText(text) {
+  // NOTE: systemInstruction 400s on the TTS model ("Developer instruction
+  // is not enabled for this model", seen live Dec 14, 2026) — style direction
+  // goes in the prompt text instead, Gemini TTS style-prompt format.
   const data = await geminiPost(GEMINI_TTS_MODEL, {
-    systemInstruction: { parts: [{ text: SING_TTS_INSTRUCTION }] },
-    contents: [{ parts: [{ text: stripTtsInstruction(text) }] }],
+    contents: [{ parts: [{ text: 'Sing smoothly and playfully, like a song: ' + stripTtsInstruction(text) }] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: {
