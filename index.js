@@ -891,7 +891,9 @@ client.once('ready', async () => {
   try {
     const rest = new REST({ version: '10' }).setToken(DISCORD_TOKEN);
     await rest.put(Routes.applicationCommands(client.user.id), { body: commands });
-    console.log('Registered /ask, /join, /leave, /roast, /roaststop, /sing commands.');
+    // Guild commands appear instantly (global can lag / not show) — xJOGx.
+    await rest.put(Routes.applicationGuildCommands(client.user.id, '1176276054835466290'), { body: commands });
+    console.log('Registered /ask, /join, /leave, /roast, /roaststop, /sing commands (global + xJOGx guild).');
   } catch (err) {
     console.error('Failed to register slash commands:', err.message);
   }
