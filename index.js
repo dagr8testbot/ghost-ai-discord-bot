@@ -112,7 +112,7 @@ function languageNoteFor(userId) {
 // ~0:02 and repeats at ~0:27.
 const DULCE_CHORUS_LINES = [
   'Se lo metí a la dulce Abril',
-  'Y ahora, toco con su torta',
+  'Estoy loco con su torta',
   'Yo me probé la choco flan',
   'Y yo no me puedo ir',
 ];
@@ -524,7 +524,7 @@ async function singText(text) {
   // is not enabled for this model", seen live Dec 14, 2026) — style direction
   // goes in the prompt text instead, Gemini TTS style-prompt format.
   const data = await geminiPost(GEMINI_TTS_MODEL, {
-    contents: [{ parts: [{ text: '[singing smoothly and playfully] ' + stripTtsInstruction(text) }] }],
+    contents: [{ parts: [{ text: '[singing smoothly and playfully with a Puerto Rican accent] ' + stripTtsInstruction(text) }] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: {
