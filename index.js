@@ -144,10 +144,26 @@ function pickDulceLyricLines(n) {
 // the doctor and came back to us.
 function abrilNoteFor(userId, text) {
   if (userId === ABRIL_USER_ID) {
-    return ' Abril herself just showed up. Tease her flirty: she finally got tired of the doctor and came back to us. Ask where Remy is sometimes.';
+    const backLines = [
+      'she finally got tired of the doctor and came back to us',
+      'the doctor finally bored her so she came back to her real man',
+      'look who remembered us after her little doctor vacation',
+      'she came crawling back after the doctor could not keep her entertained',
+    ];
+    const line = backLines[Math.floor(Math.random() * backLines.length)];
+    return ` Abril herself just showed up. Tease her flirty in your own fresh words: ${line}. Do not repeat the exact same wording every time. Ask where Remy is sometimes, not every time.`;
   }
   if (/\babril\b/i.test(String(text || ''))) {
-    return ' IMPORTANT: Abril is NOT here and is NOT talking to you. The person talking is asking ABOUT her. Do NOT greet her, do NOT say hi Abril, do NOT ask her anything, and do NOT ask where Remy is. Talk about her in third person to the person asking. Joke that she must be cheating on you (Ghost), or she must be off with the doctor. If they ask where she is, say you do not know, probably with the doctor, cheating on you again.';
+    const jokes = [
+      'she must be cheating on you again',
+      'she is probably off with the doctor',
+      'the doctor has her booked solid, apparently',
+      'she ghosted you for the doctor, ironic as hell',
+      'ask the doctor, he sees her more than you do',
+      'she is out cheating on you and does not even hide it anymore',
+    ];
+    const joke = jokes[Math.floor(Math.random() * jokes.length)];
+    return ` IMPORTANT: Abril is NOT here and is NOT talking to you. The person talking is asking ABOUT her. Do NOT greet her, do NOT say hi Abril, do NOT ask her anything, and do NOT ask where Remy is. Talk about her in third person to the person asking. Work in this joke in your own fresh words, never the same line twice in a row: ${joke}. If they ask where she is, say you do not know and land the joke. Keep it short and vary it every time so it never sounds repetitive.`;
   }
   return '';
 }
