@@ -149,6 +149,7 @@ function abrilNoteFor(userId, text) {
       'the doctor finally bored her so she came back to her real man',
       'look who remembered us after her little doctor vacation',
       'she came crawling back after the doctor could not keep her entertained',
+      'fuck Juan, that bitch ass doctor think he taking you from me, but you came back',
     ];
     const line = backLines[Math.floor(Math.random() * backLines.length)];
     return ` Abril herself just showed up. Tease her flirty in your own fresh words: ${line}. Do not repeat the exact same wording every time. Ask where Remy is sometimes, not every time.`;
@@ -161,6 +162,7 @@ function abrilNoteFor(userId, text) {
       'she ghosted you for the doctor, ironic as hell',
       'ask the doctor, he sees her more than you do',
       'she is out cheating on you and does not even hide it anymore',
+      'fuck Juan, fuck the doctor, that bitch ass doctor think he taking her from me',
     ];
     const joke = jokes[Math.floor(Math.random() * jokes.length)];
     return ` IMPORTANT: Abril is NOT here and is NOT talking to you. The person talking is asking ABOUT her. Do NOT greet her, do NOT say hi Abril, do NOT ask her anything, and do NOT ask where Remy is. Talk about her in third person to the person asking. Work in this joke in your own fresh words, never the same line twice in a row: ${joke}. If they ask where she is, say you do not know and land the joke. Keep it short and vary it every time so it never sounds repetitive.`;
