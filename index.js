@@ -719,6 +719,7 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     console.error('Transcription error:', err.message);
     return; // stay quiet — no point speaking an error out loud
   }
+  console.log(`Voice: transcript (${seconds.toFixed(1)}s) from ${username}:`, transcript);
   if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); let fillerCore = fillerTranscript; while (fillerCore.endsWith('.') || fillerCore.endsWith('!') || fillerCore.endsWith('?')) fillerCore = fillerCore.slice(0, -1); const fillerWords = fillerCore.replaceAll(',', ' ').split(' ').filter(Boolean); const haOnly = fillerCore.replaceAll(' ', '').replaceAll(',', '').replaceAll('.', '').replaceAll('!', ''); const isFiller = ['thank you.', 'thank you', 'thanks for watching', 'yeah', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'and', 'wait', 'hmm', 'uh', 'um', 'mm', 'mhm', 'uh-huh', 'uh huh', 'damn', 'woo', 'oh', 'ah', 'no wait', 'no, wait'].includes(fillerCore) || fillerWords.length > 0 && fillerWords.every(w => w === 'yeah') || fillerWords.length > 1 && fillerWords.every(w => w === 'no') || haOnly.length >= 2 && haOnly.length % 2 === 0 && haOnly.split('ha').join('') === '' || (fillerCore.length < 3 && fillerCore !== 'no'); if (isFiller) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; } 
   // Roast-loop stop word: the loop target can end it by saying stop/enough in voice.
   if (session.guildId && roastLoops.has(session.guildId)) {
