@@ -824,10 +824,12 @@ function attachVoiceListeners(session, guildId) {
     const decoder = new prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 });
     const pcmChunks = [];
     const pcmStream = opusStream.pipe(decoder);
-    const speakerWatchdog = setTimeout(() => {
+    const speakerWatchdog = setTimeout(async () => {
       if (session.activeSpeakers.delete(userId)) {
-        console.log(`Voice: cleared stuck activeSpeaker ${userId} after 15s with no stream end`);
+        console.log(`Voice: stuck stream from ${userId}, processing collected audio`);
         try { opusStream.destroy(); } catch {}
+        const member = await client.guilds.cache.get(guildId)?.members.fetch(userId).catch(() => null);
+        await handleVoiceUtterance(session, userId, member?.user?.username || 'someone', pcmChunks).catch((err) => console.error('Voice utterance error:', err.message));
       }
     }, 15_000);
     pcmStream.on('data', (chunk) => pcmChunks.push(chunk));
