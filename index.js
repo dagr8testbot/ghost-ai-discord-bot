@@ -717,8 +717,8 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   for (let i = 0; i + 1 < pcm48k.length; i += 2) { const v = pcm48k.readInt16LE(i); if (Math.abs(v) > peak) peak = Math.abs(v); sumSq += v * v; }
   const rms = sampleCount ? Math.round(Math.sqrt(sumSq / sampleCount)) : 0;
   console.log(`Voice: audio from ${username}: ${seconds.toFixed(1)}s peak=${peak} rms=${rms}`);
-  if (rms < 800) return; // quiet/noise — don't burn transcription quota
-  if (Date.now() - (globalThis.__lastTranscribeAt || 0) < 4000) return;
+  if (rms < 2000) return; // quiet/noise — don't burn transcription quota
+  if (Date.now() - (globalThis.__lastTranscribeAt || 0) < 20000) return;
   globalThis.__lastTranscribeAt = Date.now();
   let transcript;
   try {
