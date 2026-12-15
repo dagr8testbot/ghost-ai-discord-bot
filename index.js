@@ -708,7 +708,8 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   if (seconds < 0.3) { console.log(`Voice: ignoring too-short utterance (${seconds.toFixed(2)}s) from ${username}`); return; }
   if (seconds > MAX_VOICE_SECONDS) { console.log(`Voice: ignoring too-long utterance (${seconds.toFixed(1)}s) from ${username}`); return; }
   // Don't talk over the bot, and don't let one person spam it.
-  if (session.player.state.status === AudioPlayerStatus.Playing) { console.log(`Voice: ignoring ${username} — player still Playing`); return; }
+  // Player-Playing drop removed Dec 14, 2026: after /sing the player could
+  // sit in Playing and silently block every voice reply.
   const textChannel = await client.channels.fetch(session.textChannelId).catch(() => null);
   let transcript;
   try {
