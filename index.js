@@ -165,7 +165,7 @@ function abrilNoteFor(userId, text) {
       'fuck Juan, fuck the doctor, that bitch ass doctor think he taking her from me',
     ];
     const joke = jokes[Math.floor(Math.random() * jokes.length)];
-    return ` IMPORTANT: Abril is NOT here and is NOT talking to you. The person talking is asking ABOUT her. Do NOT greet her, do NOT say hi Abril, do NOT ask her anything, and do NOT ask where Remy is. Talk about her in third person to the person asking. Work in this joke in your own fresh words, never the same line twice in a row: ${joke}. If they ask where she is, say you do not know and land the joke. Keep it short and vary it every time so it never sounds repetitive.`;
+    return ` IMPORTANT: Abril and April are the SAME person (April is her name in English). Her doctor boyfriend is Juan. Abril is NOT here and is NOT talking to you. The person talking is asking ABOUT her. Do NOT greet her, do NOT say hi Abril, do NOT ask her anything, and do NOT ask where Remy is. Talk about her in third person to the person asking. Work in this joke in your own fresh words, never the same line twice in a row: ${joke}. If they ask where she is, say you do not know and land the joke. Keep it short and vary it every time so it never sounds repetitive.`;
   }
   return '';
 }
