@@ -472,7 +472,7 @@ async function askGroq(channelId, userText, { systemPrompt, maxTokens } = {}) {
 
 // Transcribe a WAV buffer (16kHz mono) with Groq Whisper.
 async function transcribeAudio(wavBuffer) {
-  const form = new FormData(); form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav'); form.append('model', GROQ_TRANSCRIBE_MODEL); form.append('response_format', 'json'); const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: 'Bearer ' + GROQ_API_KEY }, body: form, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) }); const data = await res.json().catch(() => null); if (!res.ok) return '';
+  const form = new FormData(); form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav'); form.append('model', GROQ_TRANSCRIBE_MODEL); form.append('response_format', 'json'); const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: 'Bearer ' + GROQ_API_KEY }, body: form, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) }); const data = await res.json().catch(() => null); if (!res.ok) { console.error('Transcription HTTP', res.status, JSON.stringify(data).slice(0, 300)); return ''; }
     
   const text = (data?.text || '').trim();
   if (!text || /^none\.?$/i.test(text)) return '';
@@ -711,6 +711,12 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   // Player-Playing drop removed Dec 14, 2026: after /sing the player could
   // sit in Playing and silently block every voice reply.
   const textChannel = await client.channels.fetch(session.textChannelId).catch(() => null);
+  // Audio level check: tells silent/near-silent capture apart from a
+  // transcription API failure when the transcript comes back empty.
+  let peak = 0; let sumSq = 0; const sampleCount = Math.floor(pcm48k.length / 2);
+  for (let i = 0; i + 1 < pcm48k.length; i += 2) { const v = pcm48k.readInt16LE(i); if (Math.abs(v) > peak) peak = Math.abs(v); sumSq += v * v; }
+  const rms = sampleCount ? Math.round(Math.sqrt(sumSq / sampleCount)) : 0;
+  console.log(`Voice: audio from ${username}: ${seconds.toFixed(1)}s peak=${peak} rms=${rms}`);
   let transcript;
   try {
     const wav = pcmToWav(downsample48kStereoTo16kMono(pcm48k), 16000);
@@ -826,8 +832,12 @@ function attachVoiceListeners(session, guildId) {
     const decoder = new prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 });
     const pcmChunks = [];
     const pcmStream = opusStream.pipe(decoder);
+    // One utterance, one processing pass: the watchdog destroying the
+    // stream can also trigger 'end', which would transcribe twice.
+    let utteranceDone = false;
     const speakerWatchdog = setTimeout(async () => {
-      if (session.activeSpeakers.delete(userId)) {
+      if (!utteranceDone && session.activeSpeakers.delete(userId)) {
+        utteranceDone = true;
         console.log(`Voice: stuck stream from ${userId}, processing collected audio`);
         try { opusStream.destroy(); } catch {}
         const member = await client.guilds.cache.get(guildId)?.members.fetch(userId).catch(() => null);
@@ -842,6 +852,8 @@ function attachVoiceListeners(session, guildId) {
     pcmStream.on('end', async () => {
       clearTimeout(speakerWatchdog);
       session.activeSpeakers.delete(userId);
+      if (utteranceDone) return;
+      utteranceDone = true;
       const member = await client.guilds.cache
         .get(guildId)
         ?.members.fetch(userId)
