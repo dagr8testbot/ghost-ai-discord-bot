@@ -163,6 +163,7 @@ function abrilNoteFor(userId, text) {
       'she ghosted you for the doctor, ironic as hell',
       'ask the doctor, he sees her more than you do',
       'she is out cheating on you and does not even hide it anymore',
+      'I do not know, she probably forgot about us, left the squad alone to play with that bitch ass doctor',
       'fuck Juan, fuck the doctor, that bitch ass doctor think he taking her from me',
     ];
     const joke = jokes[Math.floor(Math.random() * jokes.length)];
