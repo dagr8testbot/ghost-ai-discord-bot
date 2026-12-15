@@ -45,7 +45,7 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY; const GROQ_API_KEY = process.
 const PORT = Number(process.env.PORT) || 3000;
 const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
 
-const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'whisper-large-v3-turbo';
+const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'whisper-large-v3';
 // Groq refusal retry: retry once instead of speaking a model refusal.
 const REFUSAL_RE = /can[\x27\u2019]t (help|comply) (you )?with that/i;
 const REFUSAL_FALLBACK = "Nah, I ain\x27t doing that one. Ask me something else, fam.";
