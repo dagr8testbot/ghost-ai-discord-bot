@@ -152,6 +152,7 @@ function abrilNoteFor(userId, text) {
       'fuck Juan, that bitch ass doctor think he taking you from me, but you came back',
     ];
     const line = backLines[Math.floor(Math.random() * backLines.length)];
+    if (/\b(juan|doctor)\b/i.test(String(text||''))) return ` Abril/April herself is asking about Juan, her doctor boyfriend. Diss and curse out Juan hard — fuck Juan, fuck that bitch ass doctor think he taking you from me, he is trash/a clown/a bitch — fresh wording, flirty to her, never compliment Juan.`;
     return ` Abril herself just showed up. Tease her flirty in your own fresh words: ${line}. Do not repeat the exact same wording every time. Ask where Remy is sometimes, not every time.`;
   }
   if (/\b(abril|april|doctor|juan)\b/i.test(String(text || ''))) {
