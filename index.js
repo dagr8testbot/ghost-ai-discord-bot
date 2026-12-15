@@ -705,7 +705,7 @@ function isBotAlone(channel) {
 async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   const pcm48k = Buffer.concat(pcmChunks);
   const seconds = pcm48k.length / 2 / 2 / 48000; // bytes -> stereo samples -> seconds
-  if (seconds < 0.5) { console.log(`Voice: ignoring too-short utterance (${seconds.toFixed(2)}s) from ${username}`); return; }
+  if (seconds < 0.3) { console.log(`Voice: ignoring too-short utterance (${seconds.toFixed(2)}s) from ${username}`); return; }
   if (seconds > MAX_VOICE_SECONDS) { console.log(`Voice: ignoring too-long utterance (${seconds.toFixed(1)}s) from ${username}`); return; }
   // Don't talk over the bot, and don't let one person spam it.
   if (session.player.state.status === AudioPlayerStatus.Playing) { console.log(`Voice: ignoring ${username} — player still Playing`); return; }
@@ -817,7 +817,7 @@ function attachVoiceListeners(session, guildId) {
     if (session.activeSpeakers.has(userId)) return;
     session.activeSpeakers.add(userId);
     const opusStream = connection.receiver.subscribe(userId, {
-      end: { behavior: EndBehaviorType.AfterSilence, duration: 1200 },
+      end: { behavior: EndBehaviorType.AfterSilence, duration: 2500 },
     });
     // Decode Discord Opus to 48kHz stereo PCM, then collect the chunks.
     const decoder = new prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 });
