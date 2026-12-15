@@ -154,7 +154,7 @@ function abrilNoteFor(userId, text) {
     const line = backLines[Math.floor(Math.random() * backLines.length)];
     return ` Abril herself just showed up. Tease her flirty in your own fresh words: ${line}. Do not repeat the exact same wording every time. Ask where Remy is sometimes, not every time.`;
   }
-  if (/\babril\b/i.test(String(text || ''))) {
+  if (/\b(abril|april|doctor|juan)\b/i.test(String(text || ''))) {
     const jokes = [
       'she must be cheating on you again',
       'she is probably off with the doctor',
