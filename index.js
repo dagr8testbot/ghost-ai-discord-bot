@@ -832,7 +832,7 @@ function attachVoiceListeners(session, guildId) {
         const member = await client.guilds.cache.get(guildId)?.members.fetch(userId).catch(() => null);
         await handleVoiceUtterance(session, userId, member?.user?.username || 'someone', pcmChunks).catch((err) => console.error('Voice utterance error:', err.message));
       }
-    }, 8_000);
+    }, 4_000);
     pcmStream.on('data', (chunk) => pcmChunks.push(chunk));
     pcmStream.on('error', () => {
       clearTimeout(speakerWatchdog);
