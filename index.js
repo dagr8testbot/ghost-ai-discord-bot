@@ -814,6 +814,7 @@ function attachVoiceListeners(session, guildId) {
   player.on('error', (err) => console.error('Audio player error:', err.message));
   // Listen for people starting to speak.
   connection.receiver.speaking.on('start', (userId) => {
+    console.log('Voice: speaking start', userId);
     if (userId === client.user.id) return;
     if (session.activeSpeakers.has(userId)) return;
     session.activeSpeakers.add(userId);
