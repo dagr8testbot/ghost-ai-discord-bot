@@ -472,11 +472,14 @@ async function askGroq(channelId, userText, { systemPrompt, maxTokens } = {}) {
 
 // Transcribe a WAV buffer (16kHz mono) with Groq Whisper.
 async function transcribeAudio(wavBuffer) {
-  const form = new FormData(); form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav'); form.append('model', GROQ_TRANSCRIBE_MODEL); form.append('response_format', 'json'); const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: 'Bearer ' + GROQ_API_KEY }, body: form, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) }); const data = await res.json().catch(() => null); if (!res.ok) { console.error('Transcription HTTP', res.status, JSON.stringify(data).slice(0, 300)); return ''; }
+  for (const model of [GROQ_TRANSCRIBE_MODEL, 'whisper-large-v3-turbo']) {
+  const form = new FormData(); form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav'); form.append('model', model); form.append('response_format', 'json'); const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: 'Bearer ' + GROQ_API_KEY }, body: form, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) }); const data = await res.json().catch(() => null); if (!res.ok) { console.error('Transcription HTTP', res.status, model, JSON.stringify(data).slice(0, 200)); continue; }
     
   const text = (data?.text || '').trim();
   if (!text || /^none\.?$/i.test(text)) return '';
   return text;
+  }
+  return '';
 }
 
 // Gemini native TTS reads EVERYTHING in contents[].parts[].text out loud —
