@@ -818,7 +818,7 @@ function attachVoiceListeners(session, guildId) {
     if (session.activeSpeakers.has(userId)) return;
     session.activeSpeakers.add(userId);
     const opusStream = connection.receiver.subscribe(userId, {
-      end: { behavior: EndBehaviorType.AfterSilence, duration: 2500 },
+      end: { behavior: EndBehaviorType.AfterSilence, duration: 1200 },
     });
     // Decode Discord Opus to 48kHz stereo PCM, then collect the chunks.
     const decoder = new prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 });
