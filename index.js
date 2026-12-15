@@ -826,10 +826,10 @@ function attachVoiceListeners(session, guildId) {
     const pcmStream = opusStream.pipe(decoder);
     const speakerWatchdog = setTimeout(() => {
       if (session.activeSpeakers.delete(userId)) {
-        console.log(`Voice: cleared stuck activeSpeaker ${userId} after 50s with no stream end`);
+        console.log(`Voice: cleared stuck activeSpeaker ${userId} after 15s with no stream end`);
         try { opusStream.destroy(); } catch {}
       }
-    }, 50_000);
+    }, 15_000);
     pcmStream.on('data', (chunk) => pcmChunks.push(chunk));
     pcmStream.on('error', () => {
       clearTimeout(speakerWatchdog);
