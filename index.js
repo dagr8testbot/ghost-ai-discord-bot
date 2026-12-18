@@ -724,8 +724,8 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   for (let i = 0; i + 1 < pcm48k.length; i += 2) { const v = pcm48k.readInt16LE(i); if (Math.abs(v) > peak) peak = Math.abs(v); sumSq += v * v; }
   const rms = sampleCount ? Math.round(Math.sqrt(sumSq / sampleCount)) : 0;
   console.log(`Voice: audio from ${username}: ${seconds.toFixed(1)}s peak=${peak} rms=${rms}`);
-  if (rms < 2000) return; // quiet/noise — don't burn transcription quota
-  if (Date.now() - (globalThis.__lastTranscribeAt || 0) < 20000) return;
+  if (rms <  1200) return; // quiet/noise — don't burn transcription quota
+  if (Date.now() - (globalThis.__lastTranscribeAt || 0) <  6000) return;
   globalThis.__lastTranscribeAt = Date.now();
   let transcript;
   try {
@@ -749,9 +749,11 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   if (session.lockedUserId && session.lockedUserId !== userId) { 
     if (Date.now() < session.lockExpiresAt) { console.log(`Voice: ignoring ${username} — locked to another speaker`); return; } 
     session.lockedUserId = null; 
-  } if (!/\bghost\b/i.test(transcript)) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; } 
-  session.lockedUserId = userId; 
-  session.lockExpiresAt = Date.now() + VOICE_LOCK_MS;
+  }
+ const isFollowUp = session.lockedUserId === userId && Date.now() < session.lockExpiresAt;
+ if (!isFollowUp && !/\bghosts?\b/i.test(transcript)) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; } 
+ session.lockedUserId = userId; 
+ session.lockExpiresAt = Date.now() + VOICE_LOCK_MS;
     if (isRateLimited(userId)) {
       console.log(`Voice rate limit hit for ${username}`);
       return;
