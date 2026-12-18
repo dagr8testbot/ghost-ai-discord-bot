@@ -44,6 +44,7 @@ const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY; const GROQ_API_KEY = process.env.GROQ_API_KEY;
 const PORT = Number(process.env.PORT) || 3000;
 const TTS_VOICE = process.env.TTS_VOICE || 'Fenrir';
+const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
 
 const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'whisper-large-v3';
 // Groq refusal retry: retry once instead of speaking a model refusal.
@@ -480,8 +481,15 @@ async function transcribeAudio(wavBuffer) {
   const form = new FormData(); form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav'); form.append('model', model); form.append('response_format', 'json'); form.append('prompt', 'Ghost. Hey Ghost, can you hear me? xJOGx Warzone loadout Abril April Juan Flip chewpa tiosh.'); const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: 'Bearer ' + GROQ_API_KEY }, body: form, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) }); const data = await res.json().catch(() => null); if (!res.ok) { console.error('Transcription HTTP', res.status, model, JSON.stringify(data).slice(0, 200)); continue; }
     
   const text = (data?.text || '').trim();
-  if (!text || /^none\.?$/i.test(text)) return '';
-  return text;
+  if (text && !/^none\.?$/i.test(text)) return text;
+  }
+  if (DEEPGRAM_API_KEY) {
+    try {
+      const dgRes = await fetch('https://api.deepgram.com/v1/listen?model=nova-3&language=multi&smart_format=true&keyterm=Ghost&keyterm=xJOGx', { method: 'POST', headers: { Authorization: 'Token ' + DEEPGRAM_API_KEY, 'Content-Type': 'audio/wav' }, body: wavBuffer, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) });
+      const dgData = await dgRes.json().catch(() => null);
+      if (!dgRes.ok) { console.error('Deepgram transcription HTTP', dgRes.status, JSON.stringify(dgData).slice(0, 200)); }
+      else { const dgText = (dgData?.results?.channels?.[0]?.alternatives?.[0]?.transcript || '').trim(); if (dgText) { console.log('Voice: Deepgram fallback transcript used'); return dgText; } }
+    } catch (err) { console.error('Deepgram transcription error:', err.message); }
   }
   return '';
 }
