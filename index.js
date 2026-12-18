@@ -761,7 +761,8 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
     session.lockedUserId = null; 
   }
  const isFollowUp = session.lockedUserId === userId && Date.now() < session.lockExpiresAt;
- if (!isFollowUp && !/\bghosts?\b/i.test(transcript)) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; } 
+const wakeName = /\bghosts?    \b/i.test(transcript) || /^\s*(hey|yo|oye|ok|okay)?[,\s]*(boost|host|gost|gos|ghosting)\b/i.test(transcript);
+  if (!isFollowUp && !wakeName) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; } 
  session.lockedUserId = userId; 
  session.lockExpiresAt = Date.now() + VOICE_LOCK_MS;
     if (isRateLimited(userId)) {
