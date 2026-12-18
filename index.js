@@ -732,13 +732,14 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   for (let i = 0; i + 1 < pcm48k.length; i += 2) { const v = pcm48k.readInt16LE(i); if (Math.abs(v) > peak) peak = Math.abs(v); sumSq += v * v; }
   const rms = sampleCount ? Math.round(Math.sqrt(sumSq / sampleCount)) : 0;
   console.log(`Voice: audio from ${username}: ${seconds.toFixed(1)}s peak=${peak} rms=${rms}`);
-  if (rms <  700) return; // quiet/noise — don't burn transcription quota
-  if (Date.now() - (globalThis.__lastTranscribeAt || 0) <  6000) return;
-  globalThis.__lastTranscribeAt = Date.now();
+  if (rms <  1200)  return; // quiet/noise — don't burn transcription quota
+if (!globalThis.__lastTranscribeByUser) globalThis.__lastTranscribeByUser = new Map();
+  if (Date.now() - (globalThis.__lastTranscribeByUser.get(userId) || 0) < 3000) return;
+  globalThis.__lastTranscribeByUser.set(userId, Date.now());
   let transcript;
   try {
         const gainPcm = Buffer.from(pcm48k);
-    if (peak > 0 && peak < 28000) { const gain = Math.min(4, 28000 / peak); for (let i = 0; i + 1 < gainPcm.length; i += 2) { const v = Math.max(-32768, Math.min(32767, Math.round(gainPcm.readInt16LE(i) * gain))); gainPcm.writeInt16LE(v, i); } }
+    if (peak > 0 && peak < 28000) { const gain = Math.min(2, 28000 / peak); for (let i = 0; i + 1 < gainPcm.length; i += 2) { const v = Math.max(-32768, Math.min(32767, Math.round(gainPcm.readInt16LE(i) * gain))); gainPcm.writeInt16LE(v, i); } }
     const wav = pcmToWav(downsample48kStereoTo16kMono(gainPcm), 16000);
     transcript = await transcribeAudio(wav);
   } catch (err) {
