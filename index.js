@@ -51,7 +51,9 @@ const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'wh
 const REFUSAL_RE = /can[\x27\u2019]t (help|comply) (you )?with that/i;
 const REFUSAL_FALLBACK = "Nah, I ain\x27t doing that one. Ask me something else, fam.";
 async function askGroqWithRefusalRetry(channelId, userText, options) {
-  const reply = await askGroq(channelId, userText, options);
+  let reply;
+  try { reply = await askGroq(channelId, userText, options); }
+  catch (err) { console.error('Groq brain failed, Gemini fallback:', err.message); reply = await askGeminiBrain(channelId, userText, options); }
   if (!REFUSAL_RE.test(reply)) return reply;
   console.log("Groq refusal, retrying once");
   const retry = await askGroq(channelId, userText, options);
@@ -457,6 +459,15 @@ function extractText(data) {
   );
 }
 
+async function askGeminiBrain(channelId, userText, { systemPrompt, maxTokens } = {}) {
+  const contents = getHistory(channelId).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] }));
+  contents.push({ role: 'user', parts: [{ text: userText }] });
+  const data = await geminiPost('gemini-3.8-flash', { systemInstruction: { parts: [{ text: systemPrompt || SYSTEM_PROMPT }] }, contents, generationConfig: { temperature: 0.8, maxOutputTokens: Math.max(maxTokens || MAX_OUTPUT_TOKENS, 300) } });
+  const text = extractText(data);
+  if (!text) throw new Error('Gemini brain returned no text');
+  console.log('Voice: Gemini brain fallback used');
+  return text;
+}
 async function askGroq(channelId, userText, { systemPrompt, maxTokens } = {}) {
   const messages = getHistory(channelId).map((m) => ({
     role: m.role === 'model' ? 'assistant' : m.role,
