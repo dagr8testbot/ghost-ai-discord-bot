@@ -477,7 +477,7 @@ async function askGroq(channelId, userText, { systemPrompt, maxTokens } = {}) {
 // Transcribe a WAV buffer (16kHz mono) with Groq Whisper.
 async function transcribeAudio(wavBuffer) {
   for (const model of [GROQ_TRANSCRIBE_MODEL, 'whisper-large-v3-turbo']) {
-  const form = new FormData(); form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav'); form.append('model', model); form.append('response_format', 'json'); const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: 'Bearer ' + GROQ_API_KEY }, body: form, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) }); const data = await res.json().catch(() => null); if (!res.ok) { console.error('Transcription HTTP', res.status, model, JSON.stringify(data).slice(0, 200)); continue; }
+  const form = new FormData(); form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav'); form.append('model', model); form.append('response_format', 'json'); form.append('prompt', 'Ghost. Hey Ghost, can you hear me? xJOGx Warzone loadout Abril April Juan Flip chewpa tiosh.'); const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: 'Bearer ' + GROQ_API_KEY }, body: form, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) }); const data = await res.json().catch(() => null); if (!res.ok) { console.error('Transcription HTTP', res.status, model, JSON.stringify(data).slice(0, 200)); continue; }
     
   const text = (data?.text || '').trim();
   if (!text || /^none\.?$/i.test(text)) return '';
@@ -724,12 +724,14 @@ async function handleVoiceUtterance(session, userId, username, pcmChunks) {
   for (let i = 0; i + 1 < pcm48k.length; i += 2) { const v = pcm48k.readInt16LE(i); if (Math.abs(v) > peak) peak = Math.abs(v); sumSq += v * v; }
   const rms = sampleCount ? Math.round(Math.sqrt(sumSq / sampleCount)) : 0;
   console.log(`Voice: audio from ${username}: ${seconds.toFixed(1)}s peak=${peak} rms=${rms}`);
-  if (rms <  1200) return; // quiet/noise — don't burn transcription quota
+  if (rms <  700) return; // quiet/noise — don't burn transcription quota
   if (Date.now() - (globalThis.__lastTranscribeAt || 0) <  6000) return;
   globalThis.__lastTranscribeAt = Date.now();
   let transcript;
   try {
-    const wav = pcmToWav(downsample48kStereoTo16kMono(pcm48k), 16000);
+        const gainPcm = Buffer.from(pcm48k);
+    if (peak > 0 && peak < 28000) { const gain = Math.min(4, 28000 / peak); for (let i = 0; i + 1 < gainPcm.length; i += 2) { const v = Math.max(-32768, Math.min(32767, Math.round(gainPcm.readInt16LE(i) * gain))); gainPcm.writeInt16LE(v, i); } }
+    const wav = pcmToWav(downsample48kStereoTo16kMono(gainPcm), 16000);
     transcript = await transcribeAudio(wav);
   } catch (err) {
     console.error('Transcription error:', err.message);
