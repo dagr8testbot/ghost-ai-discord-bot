@@ -762,7 +762,7 @@ if (!globalThis.__lastTranscribeByUser) globalThis.__lastTranscribeByUser = new 
     session.lockedUserId = null; 
   }
  const isFollowUp = session.lockedUserId === userId && Date.now() < session.lockExpiresAt;
-const wakeName = /\bghosts?    \b/i.test(transcript) || /^\s*(hey|yo|oye|ok|okay)?[,\s]*(boost|host|gost|gos|ghosting)\b/i.test(transcript);
+const wakeName = /\bghosts?\b/i.test(transcript) || /^\s*(hey|yo|oye|ok|okay)?[,\s]*(boost|host|gost|gos|ghosting)\b/i.test(transcript);
   if (!isFollowUp && !wakeName) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; } 
  session.lockedUserId = userId; 
  session.lockExpiresAt = Date.now() + VOICE_LOCK_MS;
