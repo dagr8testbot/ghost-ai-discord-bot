@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-11",
+  "updated": "2026-12-18",
   "source": "WZStats (wzstats.gg) via MW4 loadout tracker baseline",
   "weapons": [
     {
@@ -978,10 +978,10 @@
         "rank": 5,
         "build": "CLOSE RANGE",
         "attachments": {
-          "Muzzle": "FTAC LTS-707",
+          "Muzzle": "EXP FIRELITE 12",
           "Barrel": "XRK REV-1200",
           "Underbarrel": "MIRE-50 TAC GRIP",
-          "Magazine": "30 ROUND DRUM",
+          "Magazine": "20 ROUND DRUM",
           "Laser": "QFL-S4.5"
         }
       },
@@ -995,7 +995,7 @@
           "Underbarrel": "MIRE-50 TAC GRIP",
           "Magazine": "30 ROUND DRUM",
           "Laser": "QFL-S4.5"
-    }
+        }
       }
     }
   ]
