@@ -97,7 +97,7 @@ const roastLoops = new Map(); // guildId -> { targetUserId, targetUsername, star
 // and Abril the slang is a MIX, not full Spanish every reply — sometimes
 // slang-heavy, sometimes plain English.
 const MEXICAN_SLANG_NOTE = ' Mix it up when you talk to them — sometimes Mexican slang (guey, orale, no mames, chido, cabron), sometimes plain English. Do NOT go full Spanish every reply; vary it, slang-heavy one time, plain English the next.';
-const ENGLISH_ONLY_NOTE = ' Reply in English only. Do not speak Spanish or Mexican slang, even if the recent conversation was in Spanish — the slang was only for chewpa414 and Abril, not for this person.';
+const ENGLISH_ONLY_NOTE = ' Match their language: if they talk Spanish or Spanglish, reply in Spanglish — mix Spanish and English naturally like the squad talks, Puerto Rican slang welcome. If they talk English, reply mostly English with a little Spanish slang now and then. Never refuse Spanish, never say keep it in English, never say you cannot translate.';
 function languageNoteFor(userId) {
   return MEXICAN_SLANG_USER_IDS.has(String(userId)) ? MEXICAN_SLANG_NOTE : ENGLISH_ONLY_NOTE;
 }
@@ -477,8 +477,8 @@ async function askGroq(channelId, userText, { systemPrompt, maxTokens } = {}) {
 
 // Transcribe a WAV buffer (16kHz mono) with Groq Whisper.
 async function transcribeAudio(wavBuffer) {
-  for (const model of [GROQ_TRANSCRIBE_MODEL, 'whisper-large-v3-turbo', 'distil-whisper-large-v3-en']) {
-  const form = new FormData(); form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav'); form.append('model', model); form.append('response_format', 'json'); form.append('prompt', 'Ghost. Hey Ghost, can you hear me? xJOGx Warzone loadout Abril April Juan Flip chewpa tiosh.'); const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: 'Bearer ' + GROQ_API_KEY }, body: form, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) }); const data = await res.json().catch(() => null); if (!res.ok) { console.error('Transcription HTTP', res.status, model, JSON.stringify(data).slice(0, 200)); continue; }
+  for (const model of [GROQ_TRANSCRIBE_MODEL, 'whisper-large-v3-turbo']) {
+    const form = new FormData(); form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav'); form.append('model', model); form.append('response_format', 'json'); form.append('prompt', 'Ghost.'); const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: 'Bearer ' + GROQ_API_KEY }, body: form, signal: AbortSignal.timeout(GROQ_TIMEOUT_MS) }); const data = await res.json().catch(() => null); if (!res.ok) { console.error('Transcription HTTP', res.status, model, JSON.stringify(data).slice(0, 200)); continue; }
     
   const text = (data?.text || '').trim();
   if (text && !/^none\.?$/i.test(text)) return text;
