@@ -48,7 +48,7 @@ const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
 
 const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'whisper-large-v3';
 // Groq refusal retry: retry once instead of speaking a model refusal.
-const REFUSAL_RE = /(can[\x27\u2019]t (help|comply|continue)|cannot (help|comply|continue|adopt)|i[\x27\u2019]m (sorry|not able|unable)|i am (sorry|not able|unable)|as an ai|not able to continue|unable to continue|can[\x27\u2019]t (say|use|repeat)|won[\x27\u2019]t (say|use|repeat)|let[\x27\u2019]s keep it (clean|respectful|civil)|keep (it|things) (clean|respectful|civil)|inappropriate (language|content)|offensive language)/i;
+const REFUSAL_RE = /(can[\x27\u2019]t (help|comply|continue)|cannot (help|comply|continue|adopt)|i[\x27\u2019]m (sorry|not able|unable)|i am (sorry|not able|unable)|as an ai|not able to continue|unable to continue|can[\x27\u2019]t (say|use|repeat)|won[\x27\u2019]t (say|use|repeat)|let[\x27\u2019]s keep it (clean|respectful|civil)|keep (it|things) (clean|respectful|civil)|inappropriate (language|content)|offensive language|the prompt (requests|asks)|persona to use)/i;
 const REFUSAL_FALLBACK = "Nah, I ain\x27t doing that one. Ask me something else, fam.";
 async function askGroqWithRefusalRetry(channelId, userText, options) {
   let reply;
@@ -779,6 +779,7 @@ if (!globalThis.__lastTranscribeByUser) globalThis.__lastTranscribeByUser = new 
  const isFollowUp = session.lockedUserId === userId && Date.now() < session.lockExpiresAt;
 const wakeName = /\bghosts?\b/i.test(transcript) || /^\s*(hey|yo|oye|ok|okay)?[,\s]*(boost|host|gost|gos|ghosting)\b/i.test(transcript);
   if (!isFollowUp && !wakeName) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; } 
+  if (isFollowUp && !wakeName) { const latinWords = (transcript.match(/[A-Za-z\u00C0-\u024F]{2,}/g) || []).length; const nonLatin = (transcript.match(/[^\x00-\x7F]/g) || []).length; if (latinWords < 2 || nonLatin > transcript.length / 3) { console.log('Voice: ignoring gibberish follow-up transcript:', transcript); session.lockedUserId = null; session.lockExpiresAt = 0; lastRequestByUser.delete(userId); return; } }
  session.lockedUserId = userId; 
  session.lockExpiresAt = Date.now() + VOICE_LOCK_MS;
     if (isRateLimited(userId)) {
