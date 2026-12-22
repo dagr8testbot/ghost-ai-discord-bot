@@ -24,6 +24,7 @@ const { Readable } = require('stream');
 const {
   Client,
   GatewayIntentBits,
+  Partials,
   REST,
   Routes,
   SlashCommandBuilder,
@@ -918,7 +919,9 @@ const client = new Client({
     GatewayIntentBits.GuildVoiceStates, // needed for voice + alone detection
     GatewayIntentBits.MessageContent, // required to read mentioned messages
     GatewayIntentBits.GuildMembers, // needed for guildMemberAdd (welcome diss) — ALSO enable Server Members Intent in the Discord Developer Portal, code alone cannot turn it on
+    GatewayIntentBits.DirectMessages,
   ],
+  partials: [Partials.Channel],
 });
 client.once('ready', async () => {
   console.log(`Logged in as ${client.user.tag}`);
@@ -976,11 +979,11 @@ client.on('messageCreate', async (message) => {
       return;
     }
   }
-  if (!message.mentions.has(client.user)) return; // mentions only — never all messages
-  // Strip the @mention(s) so the AI sees just the question.
-  const question = message.content.replace(/<@!?\d+>/g, '').trim();
-  // Show the typing indicator while Gemini thinks.
+  const isDm = !message.guildId;
+  if (!isDm && !message.mentions.has(client.user)) return;
+  const question = (message.content || '').replace(/<@!?\d+>/g, '').trim();
   await message.channel.sendTyping().catch(() => {});
+  const sentReplies = [];
   await handleQuestion({
     channelId: message.channelId,
     userId: message.author.id,
@@ -988,8 +991,20 @@ client.on('messageCreate', async (message) => {
     question,
     send: async (text, files) => {
       await message.reply(files ? { content: text, files } : text);
+      sentReplies.push(text);
     },
   });
+  if (isDm && !OWNER_USER_IDS.has(message.author.id)) {
+    try {
+      const clip = (t, n) => { const v = String(t || ''); return v.length > n ? v.slice(0, n) + '…' : v; };
+      const owner = await client.users.fetch(OWNER_USER_ID);
+      const incoming = clip(message.content || '(no text)', 800);
+      const replyText = clip(sentReplies.join('\n'), 800) || '(no reply sent)';
+      await owner.send('📩 DM to Ghost from ' + message.author.username + ' (' + message.author.id + '):\n' + incoming + '\n\nGhost replied:\n' + replyText);
+    } catch (err) {
+      console.log('DM forward to Rafa failed:', err && err.message);
+    }
+  }
 });
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
