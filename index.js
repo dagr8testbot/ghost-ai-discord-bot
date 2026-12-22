@@ -700,6 +700,163 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
 }
 
 // ---------- voice ----------
+
+// ---------- "Ghost, clip that" (announced voice clipping) ----------
+// Transparency rules (Dec 22, 2026): Ghost announces clipping is on when he
+// joins voice, and announces every clip in the channel. The rolling buffer
+// is in-memory only, last 5 minutes, never persisted unless Rafa clips it,
+// and cleared when Ghost leaves voice. Owner-only trigger.
+const CLIP_BUFFER_MS = 5 * 60 * 1000;
+const CLIP_BUFFER_MAX_BYTES = 32 * 1024 * 1024; // 16kHz mono PCM cap
+const CLIP_DEFAULT_SECONDS = 30;
+const CLIP_WORD_NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fortyfive: 45, sixty: 60, ninety: 90 };
+function parseClipCommand(transcript) {
+  const t = String(transcript || '').toLowerCase();
+  if (/\bghosts?\b[^.]{0,24}\bclip\s+what\s+(she|he|they)\s+said\b/.test(t) || /^\s*clip\s+what\s+(she|he|they)\s+said\b/.test(t)) return { whatTheySaid: true };
+  if (!/\bghosts?\b[^.]{0,24}\bclip\s+(that|it)\b/.test(t) && !/^\s*clip\s+(that|it)\b/.test(t)) return null;
+  let seconds = CLIP_DEFAULT_SECONDS;
+  const numMatch = t.match(/(\d{1,3})\s*(seconds?|secs?|minutes?|mins?)\b/);
+  if (numMatch) {
+    seconds = Number(numMatch[1]) * (/^min/.test(numMatch[2]) ? 60 : 1);
+  } else {
+    const wordMatch = t.match(/\b(one|two|three|four|five|ten|fifteen|twenty|thirty|forty[-\s]?five|forty|sixty|ninety)\s*(seconds?|secs?|minutes?|mins?)\b/);
+    if (wordMatch) {
+      const n = CLIP_WORD_NUMBERS[wordMatch[1].replace(/[-\s]/g, '')] || CLIP_DEFAULT_SECONDS;
+      seconds = n * (/^min/.test(wordMatch[2]) ? 60 : 1);
+    }
+  }
+  seconds = Math.max(5, Math.min(300, Math.round(seconds)));
+  return { seconds };
+}
+function pushClipChunk(session, userId, pcm48kStereo) {
+  try {
+    if (!session.clipBuffer) { session.clipBuffer = []; session.clipBufferBytes = 0; }
+    const mono = downsample48kStereoTo16kMono(pcm48kStereo);
+    if (!mono.length) return;
+    const durationMs = (mono.length / 2 / 16000) * 1000;
+    session.clipBuffer.push({ t: Date.now() - durationMs, userId, pcm: mono });
+    session.clipBufferBytes += mono.length;
+    const cutoff = Date.now() - CLIP_BUFFER_MS;
+    let drop = 0;
+    let dropBytes = 0;
+    while (drop < session.clipBuffer.length && (session.clipBuffer[drop].t < cutoff || session.clipBufferBytes - dropBytes > CLIP_BUFFER_MAX_BYTES)) {
+      dropBytes += session.clipBuffer[drop].pcm.length;
+      drop++;
+    }
+    if (drop) {
+      session.clipBuffer.splice(0, drop);
+      session.clipBufferBytes -= dropBytes;
+    }
+  } catch (err) {
+    console.error('Clip buffer error:', err.message);
+  }
+}
+function clearClipBuffer(session) {
+  if (!session) return;
+  session.clipBuffer = [];
+  session.clipBufferBytes = 0;
+  session.recentUtterances = [];
+}
+async function announceInVoice(session, line) {
+  try {
+    const wav = await speakText(line);
+    session.player.play(createAudioResource(Readable.from([wav]), { inputType: StreamType.Arbitrary }));
+  } catch (err) {
+    console.error('Clip announcement TTS failed:', err.message);
+  }
+}
+async function doClip(session, seconds, requestedBy, endAt) {
+  const end = endAt || Date.now();
+  const windowStart = end - seconds * 1000;
+  const chunks = (session.clipBuffer || []).filter((c) => c.t + (c.pcm.length / 2 / 16000) * 1000 >= windowStart);
+  if (!chunks.length) {
+    await announceInVoice(session, 'Nothing to clip yet, Rafa. Give it a minute.');
+    return { ok: false, reason: 'empty' };
+  }
+  const actualStart = Math.max(windowStart, Math.min(...chunks.map((c) => c.t)));
+  const totalSamples = Math.max(16000, Math.round(((end - actualStart) / 1000) * 16000));
+  const mix = new Int32Array(totalSamples);
+  const speakerIds = new Set();
+  for (const c of chunks) {
+    speakerIds.add(c.userId);
+    const offset = Math.round(((c.t - actualStart) / 1000) * 16000);
+    const n = Math.floor(c.pcm.length / 2);
+    for (let i = 0; i < n; i++) {
+      const idx = offset + i;
+      if (idx >= 0 && idx < totalSamples) mix[idx] += c.pcm.readInt16LE(i * 2);
+    }
+  }
+  const out = Buffer.alloc(totalSamples * 2);
+  for (let i = 0; i < totalSamples; i++) {
+    out.writeInt16LE(Math.max(-32768, Math.min(32767, mix[i])), i * 2);
+  }
+  const wav = pcmToWav(out, 16000);
+  const durationSec = Math.round(totalSamples / 16000);
+  const when = new Date(end).toLocaleString('en-US', { timeZone: 'America/New_York' });
+  const channelName = session.voiceChannelName || 'voice';
+  const owner = await client.users.fetch(OWNER_USER_ID);
+  await owner.send({
+    content: `🎬 Clip from **${channelName}** — ${durationSec}s, ${when} ET, ${speakerIds.size} speaker(s), clipped by ${requestedBy}. Announced in channel.`,
+    files: [{ attachment: wav, name: `ghost-clip-${end}.wav` }],
+  });
+  console.log(`Clip: sent ${durationSec}s from ${channelName} to Rafa (${wav.length} bytes)`);
+  return { ok: true, durationSec };
+}
+async function clipThat(session, seconds, requestedBy) {
+  const endAt = Date.now();
+  // Announce first, in the channel, so everyone hears the clip happen.
+  await announceInVoice(session, `Clipping that, Rafa. Last ${seconds} seconds. Everybody heard that.`);
+  return doClip(session, seconds, requestedBy, endAt);
+}
+function recordUtterance(session, userId, username, startAt, endAt) {
+  if (!session.recentUtterances) session.recentUtterances = [];
+  if (endAt - startAt < 300) return;
+  session.recentUtterances.push({ userId, username, startAt, endAt });
+  const cutoff = Date.now() - CLIP_BUFFER_MS;
+  session.recentUtterances = session.recentUtterances.filter((u) => u.endAt >= cutoff).slice(-50);
+}
+async function clipWhatTheySaid(session, requestedBy, whoUserId) {
+  const cutoff = Date.now() - CLIP_BUFFER_MS;
+  const utterances = (session.recentUtterances || []).filter((u) => u.endAt >= cutoff && !OWNER_USER_IDS.has(u.userId) && (!whoUserId || u.userId === whoUserId));
+  const target = utterances[utterances.length - 1];
+  if (!target) {
+    await announceInVoice(session, "Ain't nobody said nothing to clip yet, Rafa.");
+    return { ok: false, reason: 'no-utterance' };
+  }
+  await announceInVoice(session, `Clipping what ${target.username} said, Rafa. Everybody heard that.`);
+  const start = target.startAt - 1000;
+  const end = target.endAt + 1000;
+  const chunks = (session.clipBuffer || []).filter((c) => c.userId === target.userId && c.t + (c.pcm.length / 2 / 16000) * 1000 >= start && c.t <= end);
+  if (!chunks.length) {
+    await announceInVoice(session, `That already fell out of the buffer, Rafa. Nothing to clip.`);
+    return { ok: false, reason: 'empty' };
+  }
+  const totalSamples = Math.max(16000, Math.round(((end - start) / 1000) * 16000));
+  const out = Buffer.alloc(totalSamples * 2);
+  for (const c of chunks) {
+    const offset = Math.round(((c.t - start) / 1000) * 16000);
+    const n = Math.floor(c.pcm.length / 2);
+    for (let i = 0; i < n; i++) {
+      const idx = offset + i;
+      if (idx >= 0 && idx < totalSamples) {
+        const v = out.readInt16LE(idx * 2) + c.pcm.readInt16LE(i * 2);
+        out.writeInt16LE(Math.max(-32768, Math.min(32767, v)), idx * 2);
+      }
+    }
+  }
+  const wav = pcmToWav(out, 16000);
+  const durationSec = Math.round(totalSamples / 16000);
+  const when = new Date(target.endAt).toLocaleString('en-US', { timeZone: 'America/New_York' });
+  const channelName = session.voiceChannelName || 'voice';
+  const owner = await client.users.fetch(OWNER_USER_ID);
+  await owner.send({
+    content: `🎬 Clip of **${target.username}** in **${channelName}** — ${durationSec}s, said ${when} ET, clipped by ${requestedBy}. Announced in channel.`,
+    files: [{ attachment: wav, name: `ghost-clip-${target.username}-${target.endAt}.wav` }],
+  });
+  console.log(`Clip: sent ${durationSec}s of ${target.username} from ${channelName} to Rafa (${wav.length} bytes)`);
+  return { ok: true, durationSec, username: target.username };
+}
+
 function destroyVoiceSession(guildId, reason) {
   stopRoastLoop(guildId, 'voice session destroyed');
   const session = voiceSessions.get(guildId);
@@ -715,6 +872,7 @@ function destroyVoiceSession(guildId, reason) {
   } catch {
     // already gone
   }
+  clearClipBuffer(session);
   voiceSessions.delete(guildId);
   console.log(`Left voice in guild ${guildId} (${reason})`);
 }
@@ -764,6 +922,21 @@ if (!globalThis.__lastTranscribeByUser) globalThis.__lastTranscribeByUser = new 
   }
   console.log(`Voice: transcript (${seconds.toFixed(1)}s) from ${username}:`, transcript);
   if (!transcript) return; const fillerTranscript = transcript.trim().toLowerCase(); let fillerCore = fillerTranscript; while (fillerCore.endsWith('.') || fillerCore.endsWith('!') || fillerCore.endsWith('?')) fillerCore = fillerCore.slice(0, -1); const fillerWords = fillerCore.replaceAll(',', ' ').split(' ').filter(Boolean); const haOnly = fillerCore.replaceAll(' ', '').replaceAll(',', '').replaceAll('.', '').replaceAll('!', ''); const isFiller = ['thank you.', 'thank you', 'thanks for watching', 'yeah', 'yep', 'yup', 'ok', 'okay', 'right', 'sure', 'and', 'wait', 'hmm', 'uh', 'um', 'mm', 'mhm', 'uh-huh', 'uh huh', 'damn', 'woo', 'oh', 'ah', 'no wait', 'no, wait'].includes(fillerCore) || fillerWords.length > 0 && fillerWords.every(w => w === 'yeah') || fillerWords.length > 1 && fillerWords.every(w => w === 'no') || haOnly.length >= 2 && haOnly.length % 2 === 0 && haOnly.split('ha').join('') === '' || (fillerCore.length < 3 && fillerCore !== 'no'); if (isFiller) { console.log('Voice: ignoring Whisper filler transcript:', transcript); lastRequestByUser.delete(userId); return; } 
+  // Owner clip command: checked before lock/name-gate/rate-limit so Rafa
+  // can always clip; uses the existing transcript, no extra quota.
+  if (OWNER_USER_IDS.has(userId)) {
+    const clipCmd = parseClipCommand(transcript);
+    if (clipCmd) {
+      if (clipCmd.whatTheySaid) {
+        console.log(`Clip-what-they-said command from ${username}`);
+        await clipWhatTheySaid(session, username).catch((err) => console.error('Clip error:', err.message));
+      } else {
+        console.log(`Clip command from ${username}: ${clipCmd.seconds}s`);
+        await clipThat(session, clipCmd.seconds, username).catch((err) => console.error('Clip error:', err.message));
+      }
+      return;
+    }
+  }
   // Roast-loop stop word: the loop target can end it by saying stop/enough in voice.
   if (session.guildId && roastLoops.has(session.guildId)) {
     const loop = roastLoops.get(session.guildId);
@@ -872,6 +1045,7 @@ function attachVoiceListeners(session, guildId) {
     // Decode Discord Opus to 48kHz stereo PCM, then collect the chunks.
     const decoder = new prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 });
     const pcmChunks = [];
+    const utteranceStartAt = Date.now();
     const pcmStream = opusStream.pipe(decoder);
     // One utterance, one processing pass: the watchdog destroying the
     // stream can also trigger 'end', which would transcribe twice.
@@ -882,10 +1056,11 @@ function attachVoiceListeners(session, guildId) {
         console.log(`Voice: stuck stream from ${userId}, processing collected audio`);
         try { opusStream.destroy(); } catch {}
         const member = await client.guilds.cache.get(guildId)?.members.fetch(userId).catch(() => null);
+        recordUtterance(session, userId, member?.user?.username || 'someone', utteranceStartAt, Date.now());
         await handleVoiceUtterance(session, userId, member?.user?.username || 'someone', pcmChunks).catch((err) => console.error('Voice utterance error:', err.message));
       }
     }, 4_000);
-    pcmStream.on('data', (chunk) => pcmChunks.push(chunk));
+    pcmStream.on('data', (chunk) => { pcmChunks.push(chunk); pushClipChunk(session, userId, chunk); });
     pcmStream.on('error', () => {
       clearTimeout(speakerWatchdog);
       session.activeSpeakers.delete(userId);
@@ -900,6 +1075,7 @@ function attachVoiceListeners(session, guildId) {
         ?.members.fetch(userId)
         .catch(() => null);
       const username = member?.user?.username || 'someone';
+      recordUtterance(session, userId, username, utteranceStartAt, Date.now());
       await handleVoiceUtterance(session, userId, username, pcmChunks).catch((err) =>
         console.error('Voice utterance error:', err.message),
       );
@@ -954,6 +1130,16 @@ client.once('ready', async () => {
       .setDescription('Ghost sings the Dulce chorus in voice (owner only)')
       .toJSON(),
     new SlashCommandBuilder()
+      .setName('clip')
+      .setDescription('Clip the last seconds of voice audio, announced in channel (owner only)')
+      .addIntegerOption((opt) =>
+        opt.setName('seconds').setDescription('How many seconds back (default 30, max 300)').setMinValue(5).setMaxValue(300),
+      )
+      .addUserOption((opt) =>
+        opt.setName('who').setDescription('Clip what this person last said instead'),
+      )
+      .toJSON(),
+    new SlashCommandBuilder()
       .setName('roaststop')
       .setDescription('Stop the roast loop (owner only)')
       .toJSON(),
@@ -963,7 +1149,7 @@ client.once('ready', async () => {
     await rest.put(Routes.applicationCommands(client.user.id), { body: commands });
     // Guild commands appear instantly (global can lag / not show) — xJOGx.
     await rest.put(Routes.applicationGuildCommands(client.user.id, '1176276054835466290'), { body: commands });
-    console.log('Registered /ask, /join, /leave, /roast, /roaststop, /sing commands (global + xJOGx guild).');
+    console.log('Registered /ask, /join, /leave, /roast, /roaststop, /sing, /clip commands (global + xJOGx guild).');
   } catch (err) {
     console.error('Failed to register slash commands:', err.message);
   }
@@ -1053,6 +1239,11 @@ client.on('interactionCreate', async (interaction) => {
       guildId: interaction.guildId,
       aloneTimer: null,
       activeSpeakers: new Set(),
+      clipBuffer: [],
+      clipBufferBytes: 0,
+      voiceChannelName: voiceChannel.name,
+      joinedAt: Date.now(),
+      recentUtterances: [],
     };
     voiceSessions.set(interaction.guildId, session);
     attachVoiceListeners(session, interaction.guildId);
@@ -1067,7 +1258,7 @@ client.on('interactionCreate', async (interaction) => {
       return;
     }
 
-    if (isBotAlone(voiceChannel)) scheduleAloneCheck(interaction.guildId);       /* Random spoken intro on join: voice only, never posted as text. */       const JOIN_INTROS = [         'What the fuck you want?',         'What these bitches want from a NIGGA?',         'What you ask? What you need from me?',         'The fuck you all staring at? Say something.',         "Yeah, I'm here. What the hell do you want?",         "Don't just sit there, bitch. Talk.",       ];       const introLine = JOIN_INTROS[Math.floor(Math.random() * JOIN_INTROS.length)];       speakText(introLine)         .then((introWav) => player.play(createAudioResource(Readable.from(introWav), { inputType: StreamType.Arbitrary })))         .catch((err) => console.error('Join intro TTS failed:', err.message));
+    if (isBotAlone(voiceChannel)) scheduleAloneCheck(interaction.guildId);       /* Random spoken intro on join: voice only, never posted as text. */       const JOIN_INTROS = [         'What the fuck you want?',         'What these bitches want from a NIGGA?',         'What you ask? What you need from me?',         'The fuck you all staring at? Say something.',         "Yeah, I'm here. What the hell do you want?",         "Don't just sit there, bitch. Talk.",       ];       const introLine = JOIN_INTROS[Math.floor(Math.random() * JOIN_INTROS.length)] + ' Heads up, clipping is on: Rafa can clip the last five minutes of this channel, and I will announce it when he does.';       speakText(introLine)         .then((introWav) => player.play(createAudioResource(Readable.from(introWav), { inputType: StreamType.Arbitrary })))         .catch((err) => console.error('Join intro TTS failed:', err.message));
     await interaction.reply(`On station in **${voiceChannel.name}**. Talk to me — I'll answer out loud.`);
     return;
   }
@@ -1123,6 +1314,30 @@ client.on('interactionCreate', async (interaction) => {
     }
     await interaction.reply({ content: 'Singing Dulce now. Only you can see this.', ephemeral: true });
     singDulceForAbril(session).catch((err) => console.error('Dulce /sing error:', err.message));
+    return;
+  }
+  if (interaction.commandName === 'clip') {
+    if (!OWNER_USER_IDS.has(interaction.user.id)) {
+      await interaction.reply({ content: 'Only Rafa can do that.', ephemeral: true });
+      return;
+    }
+    const session = voiceSessions.get(interaction.guildId);
+    if (!session) {
+      await interaction.reply({ content: 'I need to be in a voice channel first — use /join, then /clip.', ephemeral: true });
+      return;
+    }
+    const seconds = Math.max(5, Math.min(300, interaction.options.getInteger('seconds') || CLIP_DEFAULT_SECONDS));
+    const who = interaction.options.getUser('who');
+    await interaction.deferReply({ ephemeral: true });
+    try {
+      const result = who
+        ? await clipWhatTheySaid(session, interaction.user.username, who.id)
+        : await clipThat(session, seconds, interaction.user.username);
+      await interaction.followUp({ content: result.ok ? `Clipped ${result.durationSec}s${result.username ? ' of ' + result.username : ''} and DM'd it to Rafa. Announced in channel.` : 'Nothing buffered to clip yet.', ephemeral: true });
+    } catch (err) {
+      console.error('/clip error:', err.message);
+      await interaction.followUp({ content: 'Clip failed — check my DMs are open and try again.', ephemeral: true });
+    }
     return;
   }
   if (interaction.commandName === 'roaststop') {
