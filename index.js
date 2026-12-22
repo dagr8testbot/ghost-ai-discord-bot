@@ -1352,7 +1352,19 @@ async function welcomeDissOnJoin(member) {
   pushHistory(channel.id, 'model', diss);
   await channel.send(diss).catch((err) => console.error('Welcome diss send error:', err.message));
 }
+const ABRIL_REJOIN_DM = "Where the fuck did you think you were going? You really thought you were gonna get away from me like that? Now you're back like nothing happened?";
+async function abrilRejoinDm(member) {
+  if (!member || !member.guild || member.guild.id !== '1176276054835466290') return;
+  if (!member.user || member.user.id !== ABRIL_USER_ID) return;
+  try {
+    await member.send(ABRIL_REJOIN_DM);
+    console.log('Sent Abril rejoin DM');
+  } catch (err) {
+    console.log('Abril rejoin DM failed (DMs closed?):', err && err.message);
+  }
+}
 client.on('guildMemberAdd', (member) => {
+  abrilRejoinDm(member);
   welcomeDissOnJoin(member).catch((err) => console.error('Welcome diss error:', err.message));
 });
 client.on('error', (err) => console.error('Discord client error:', err.message));
