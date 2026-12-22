@@ -951,7 +951,7 @@ if (!globalThis.__lastTranscribeByUser) globalThis.__lastTranscribeByUser = new 
     session.lockedUserId = null; 
   }
  const isFollowUp = session.lockedUserId === userId && Date.now() < session.lockExpiresAt;
-const wakeName = /\bghosts?\b/i.test(transcript) || /^\s*(hey|yo|oye|ok|okay)?[,\s]*(boost|host|gost|gos|ghosting)\b/i.test(transcript);
+const wakeName = /\b(hey|yo|oye|ok|okay)[,\s]+(ghosts?|gost|gos|boost)\b/i.test(transcript); // wake phrase only (Dec 22, 2026): bare "ghost" mentions no longer trigger a reply; locked-speaker follow-ups and owner clip commands are exempt above
   if (!isFollowUp && !wakeName) { console.log('Voice: ignoring transcript with no name mention:', transcript); lastRequestByUser.delete(userId); trackExchange(userId, transcript); maybeSummarizeMemory(userId, username); return; } 
   if (isFollowUp && !wakeName) { const latinWords = (transcript.match(/[A-Za-z\u00C0-\u024F]{2,}/g) || []).length; const nonLatin = (transcript.match(/[^\x00-\x7F]/g) || []).length; if (latinWords < 2 || nonLatin > transcript.length / 3) { console.log('Voice: ignoring gibberish follow-up transcript:', transcript); session.lockedUserId = null; session.lockExpiresAt = 0; lastRequestByUser.delete(userId); return; } }
  session.lockedUserId = userId; 
