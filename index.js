@@ -1363,8 +1363,41 @@ async function abrilRejoinDm(member) {
     console.log('Abril rejoin DM failed (DMs closed?):', err && err.message);
   }
 }
+const MOONFLOWER_USER_ID = '614184492097339403';
+const MOONFLOWER_WELCOME_DM = "Welcome to xJOGx, Moonflower. How does it feel to lose Abril to me and some Puerto Rican you said she didn't like? Don't think you're gonna steal Abril from us.";
+async function moonflowerWelcomeDm(member) {
+  if (!member || !member.guild || member.guild.id !== '1176276054835466290') return;
+  if (!member.user || member.user.id !== MOONFLOWER_USER_ID) return;
+  try {
+    await member.send(MOONFLOWER_WELCOME_DM);
+    console.log('Sent Moonflower welcome DM');
+  } catch (err) {
+    console.log('Moonflower welcome DM failed (DMs closed?):', err && err.message);
+  }
+}
+async function moonflowerWelcomeDmOnStartup() {
+  try {
+    const guild = await client.guilds.fetch('1176276054835466290').catch(() => null);
+    if (!guild) return;
+    const member = await guild.members.fetch(MOONFLOWER_USER_ID).catch(() => null);
+    if (!member) return;
+    const dm = await member.user.createDM();
+    const history = await dm.messages.fetch({ limit: 50 });
+    const alreadySent = history.some((m) => m.author && client.user && m.author.id === client.user.id && m.content === MOONFLOWER_WELCOME_DM);
+    if (alreadySent) {
+      console.log('Moonflower welcome DM already sent, skipping');
+      return;
+    }
+    await dm.send(MOONFLOWER_WELCOME_DM);
+    console.log('Sent Moonflower welcome DM (startup)');
+  } catch (err) {
+    console.log('Moonflower welcome DM failed (DMs closed?):', err && err.message);
+  }
+}
+client.once('ready', () => { moonflowerWelcomeDmOnStartup(); });
 client.on('guildMemberAdd', (member) => {
   abrilRejoinDm(member);
+  moonflowerWelcomeDm(member);
   welcomeDissOnJoin(member).catch((err) => console.error('Welcome diss error:', err.message));
 });
 client.on('error', (err) => console.error('Discord client error:', err.message));
