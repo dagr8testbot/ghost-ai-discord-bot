@@ -712,8 +712,9 @@ const CLIP_DEFAULT_SECONDS = 30;
 const CLIP_WORD_NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fortyfive: 45, sixty: 60, ninety: 90 };
 function parseClipCommand(transcript) {
   const t = String(transcript || '').toLowerCase();
-  if (/\bghosts?\b[^.]{0,24}\bclip\s+what\s+(she|he|they)\s+said\b/.test(t) || /^\s*clip\s+what\s+(she|he|they)\s+said\b/.test(t)) return { whatTheySaid: true };
-  if (!/\bghosts?\b[^.]{0,24}\bclip\s+(that|it)\b/.test(t) && !/^\s*clip\s+(that|it)\b/.test(t)) return null;
+  if (/\b(did|have) you clip\b/.test(t)) return null;
+  if (/\bclip\s+what\s+(she|he|they)(\s+just)?\s+said\b/.test(t) || /\bclip\s+(him|her|them)\b/.test(t)) return { whatTheySaid: true };
+  if (!/\bclip\s+(that|it|this)\b/.test(t)) return null;
   let seconds = CLIP_DEFAULT_SECONDS;
   const numMatch = t.match(/(\d{1,3})\s*(seconds?|secs?|minutes?|mins?)\b/);
   if (numMatch) {
