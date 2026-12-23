@@ -707,7 +707,7 @@ async function handleQuestion({ channelId, userId, username, question, send }) {
 // is in-memory only, last 5 minutes, never persisted unless Rafa clips it,
 // and cleared when Ghost leaves voice. Owner-only trigger.
 const CLIP_BUFFER_MS = 5 * 60 * 1000;
-const CLIP_BUFFER_MAX_BYTES = 32 * 1024 * 1024; // 16kHz mono PCM cap
+const CLIP_BUFFER_MAX_BYTES = 64 * 1024 * 1024; // 48kHz mono PCM cap
 const CLIP_DEFAULT_SECONDS = 30;
 const CLIP_WORD_NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fortyfive: 45, sixty: 60, ninety: 90 };
 function parseClipCommand(transcript) {
@@ -729,13 +729,22 @@ function parseClipCommand(transcript) {
   seconds = Math.max(5, Math.min(300, Math.round(seconds)));
   return { seconds };
 }
-function pushClipChunk(session, userId, pcm48kStereo) {
+function stereoToMono48k(input) {
+  const frames = Math.floor(input.length / 4);
+  const out = Buffer.alloc(frames * 2);
+  for (let i = 0; i < frames; i++) {
+    out.writeInt16LE(Math.round((input.readInt16LE(i * 4) + input.readInt16LE(i * 4 + 2)) / 2), i * 2);
+  }
+  return out;
+}
+function pushClipChunk(session, userId, pcm48kStereo, startAtMs) {
   try {
     if (!session.clipBuffer) { session.clipBuffer = []; session.clipBufferBytes = 0; }
-    const mono = downsample48kStereoTo16kMono(pcm48kStereo);
-    if (!mono.length) return;
-    const durationMs = (mono.length / 2 / 16000) * 1000;
-    session.clipBuffer.push({ t: Date.now() - durationMs, userId, pcm: mono });
+    const mono = stereoToMono48k(pcm48kStereo);
+    if (!mono.length) return 0;
+    const durationMs = (mono.length / 2 / 48000) * 1000;
+    const t = typeof startAtMs === 'number' ? startAtMs : Date.now() - durationMs;
+    session.clipBuffer.push({ t, userId, pcm: mono });
     session.clipBufferBytes += mono.length;
     const cutoff = Date.now() - CLIP_BUFFER_MS;
     let drop = 0;
@@ -748,8 +757,10 @@ function pushClipChunk(session, userId, pcm48kStereo) {
       session.clipBuffer.splice(0, drop);
       session.clipBufferBytes -= dropBytes;
     }
+    return mono.length;
   } catch (err) {
     console.error('Clip buffer error:', err.message);
+    return 0;
   }
 }
 function clearClipBuffer(session) {
@@ -766,21 +777,31 @@ async function announceInVoice(session, line) {
     console.error('Clip announcement TTS failed:', err.message);
   }
 }
+function wavForClip(out48k, totalSamples) {
+  // 48kHz mono is ~96KB/s; Discord caps bot files around 25MB, so clips
+  // over ~4 minutes drop to 24kHz to stay under the limit.
+  if (totalSamples <= 48000 * 240) return pcmToWav(out48k, 48000);
+  const half = Buffer.alloc(Math.floor(totalSamples / 2) * 2);
+  for (let i = 0; i < Math.floor(totalSamples / 2); i++) {
+    half.writeInt16LE(Math.round((out48k.readInt16LE(i * 4) + out48k.readInt16LE(i * 4 + 2)) / 2), i * 2);
+  }
+  return pcmToWav(half, 24000);
+}
 async function doClip(session, seconds, requestedBy, endAt) {
   const end = endAt || Date.now();
   const windowStart = end - seconds * 1000;
-  const chunks = (session.clipBuffer || []).filter((c) => c.t + (c.pcm.length / 2 / 16000) * 1000 >= windowStart);
+  const chunks = (session.clipBuffer || []).filter((c) => c.t + (c.pcm.length / 2 / 48000) * 1000 >= windowStart);
   if (!chunks.length) {
     await announceInVoice(session, 'Nothing to clip yet, Rafa. Give it a minute.');
     return { ok: false, reason: 'empty' };
   }
   const actualStart = Math.max(windowStart, Math.min(...chunks.map((c) => c.t)));
-  const totalSamples = Math.max(16000, Math.round(((end - actualStart) / 1000) * 16000));
+  const totalSamples = Math.max(48000, Math.round(((end - actualStart) / 1000) * 48000));
   const mix = new Int32Array(totalSamples);
   const speakerIds = new Set();
   for (const c of chunks) {
     speakerIds.add(c.userId);
-    const offset = Math.round(((c.t - actualStart) / 1000) * 16000);
+    const offset = Math.round(((c.t - actualStart) / 1000) * 48000);
     const n = Math.floor(c.pcm.length / 2);
     for (let i = 0; i < n; i++) {
       const idx = offset + i;
@@ -789,10 +810,10 @@ async function doClip(session, seconds, requestedBy, endAt) {
   }
   const out = Buffer.alloc(totalSamples * 2);
   for (let i = 0; i < totalSamples; i++) {
-    out.writeInt16LE(Math.max(-32768, Math.min(32767, mix[i])), i * 2);
+    out.writeInt16LE(Math.round(Math.tanh(mix[i] / 32768) * 32767), i * 2);
   }
-  const wav = pcmToWav(out, 16000);
-  const durationSec = Math.round(totalSamples / 16000);
+  const wav = wavForClip(out, totalSamples);
+  const durationSec = Math.round(totalSamples / 48000);
   const when = new Date(end).toLocaleString('en-US', { timeZone: 'America/New_York' });
   const channelName = session.voiceChannelName || 'voice';
   const owner = await client.users.fetch(OWNER_USER_ID);
@@ -827,15 +848,15 @@ async function clipWhatTheySaid(session, requestedBy, whoUserId) {
   await announceInVoice(session, `Clipping what ${target.username} said, Rafa. Everybody heard that.`);
   const start = target.startAt - 1000;
   const end = target.endAt + 1000;
-  const chunks = (session.clipBuffer || []).filter((c) => c.userId === target.userId && c.t + (c.pcm.length / 2 / 16000) * 1000 >= start && c.t <= end);
+  const chunks = (session.clipBuffer || []).filter((c) => c.userId === target.userId && c.t + (c.pcm.length / 2 / 48000) * 1000 >= start && c.t <= end);
   if (!chunks.length) {
     await announceInVoice(session, `That already fell out of the buffer, Rafa. Nothing to clip.`);
     return { ok: false, reason: 'empty' };
   }
-  const totalSamples = Math.max(16000, Math.round(((end - start) / 1000) * 16000));
+  const totalSamples = Math.max(48000, Math.round(((end - start) / 1000) * 48000));
   const out = Buffer.alloc(totalSamples * 2);
   for (const c of chunks) {
-    const offset = Math.round(((c.t - start) / 1000) * 16000);
+    const offset = Math.round(((c.t - start) / 1000) * 48000);
     const n = Math.floor(c.pcm.length / 2);
     for (let i = 0; i < n; i++) {
       const idx = offset + i;
@@ -845,8 +866,8 @@ async function clipWhatTheySaid(session, requestedBy, whoUserId) {
       }
     }
   }
-  const wav = pcmToWav(out, 16000);
-  const durationSec = Math.round(totalSamples / 16000);
+  const wav = wavForClip(out, totalSamples);
+  const durationSec = Math.round(totalSamples / 48000);
   const when = new Date(target.endAt).toLocaleString('en-US', { timeZone: 'America/New_York' });
   const channelName = session.voiceChannelName || 'voice';
   const owner = await client.users.fetch(OWNER_USER_ID);
@@ -1061,7 +1082,8 @@ function attachVoiceListeners(session, guildId) {
         await handleVoiceUtterance(session, userId, member?.user?.username || 'someone', pcmChunks).catch((err) => console.error('Voice utterance error:', err.message));
       }
     }, 4_000);
-    pcmStream.on('data', (chunk) => { pcmChunks.push(chunk); pushClipChunk(session, userId, chunk); });
+    let clipMonoBytes = 0;
+    pcmStream.on('data', (chunk) => { pcmChunks.push(chunk); clipMonoBytes += pushClipChunk(session, userId, chunk, utteranceStartAt + (clipMonoBytes / 2 / 48000) * 1000) || 0; });
     pcmStream.on('error', () => {
       clearTimeout(speakerWatchdog);
       session.activeSpeakers.delete(userId);
