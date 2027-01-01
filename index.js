@@ -1179,6 +1179,16 @@ client.once('ready', async () => {
 });
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
+  // Owner-only exact post: Rafa mentions Ghost with "post exactly: <text>"
+  // and Ghost posts that text as-is (deleting Rafa's trigger message).
+  if (message.guildId && OWNER_USER_IDS.has(message.author.id) && message.mentions.has(client.user)) {
+    const m = (message.content || '').replace(/<@!?\d+>/g, '').trim().match(/^post exactly:\s*([\s\S]+)$/i);
+    if (m) {
+      await message.channel.send({ content: m[1].trim(), allowedMentions: { parse: ['everyone', 'users', 'roles'] } }).catch((err) => console.error('Exact post failed:', err.message));
+      await message.delete().catch(() => {});
+      return;
+    }
+  }
   // Roast-loop stop word in text: the loop target can end it by saying stop/enough.
   if (message.guildId && roastLoops.has(message.guildId)) {
     const loop = roastLoops.get(message.guildId);
