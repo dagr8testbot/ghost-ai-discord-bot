@@ -49,7 +49,7 @@ const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
 
 const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b'; const GROQ_TRANSCRIBE_MODEL = 'whisper-large-v3';
 // Groq refusal retry: retry once instead of speaking a model refusal.
-const REFUSAL_RE = /(can[\x27\u2019]t (help|comply|continue)|cannot (help|comply|continue|adopt)|i[\x27\u2019]m (sorry|not able|unable)|i am (sorry|not able|unable)|as an ai|not able to continue|unable to continue|can[\x27\u2019]t (say|use|repeat)|won[\x27\u2019]t (say|use|repeat)|let[\x27\u2019]s keep it (clean|respectful|civil)|keep (it|things) (clean|respectful|civil)|inappropriate (language|content)|offensive language|the prompt (requests|asks)|persona to use)/i;
+const REFUSAL_RE = /(can[\x27\u2019]t (help|comply|continue)|cannot (help|comply|continue|adopt)|i[\x27\u2019]m (sorry|not able|unable)|i am (sorry|not able|unable)|as an ai|not able to continue|unable to continue|can[\x27\u2019]t (say|use|repeat)|won[\x27\u2019]t (say|use|repeat)|let[\x27\u2019]s keep it (clean|respectful|civil)|keep (it|things) (clean|respectful|civil)|inappropriate (language|content)|offensive language|the prompt (requests|asks)|persona to use|nah[^.]*not saying|i[\x27\u2019]m not saying|not saying that|ain[\x27\u2019]t saying that|won[\x27\u2019]t say that|not going to roast|not gonna roast|won[\x27\u2019]t roast)/i;
 const REFUSAL_FALLBACK = "Nah, I ain\x27t doing that one. Ask me something else, fam.";
 async function askGroqWithRefusalRetry(channelId, userText, options) {
   let reply;
@@ -1571,6 +1571,10 @@ async function roastLoopTick(guildId) {
       roast = await askGroqWithRefusalRetry(session.textChannelId, `Roast ${loop.targetUsername} out loud`, { systemPrompt: roastPrompt, maxTokens: MAX_VOICE_TOKENS });
     }
     if (!roast) return;
+    if (roast === REFUSAL_FALLBACK || REFUSAL_RE.test(roast)) {
+      const canned = ['Órale Shrek, tu vieja te quita todo el dinero, cabrón. All talk, no kill.', 'No mames, Shrek. April está con nosotros en el clan, no contigo, guey. Stay in the lobby.', 'Shrek, you walking glitch. Your wife takes all your money and April chose the clan over you, bitch.'];
+      roast = canned[Math.floor(Math.random() * canned.length)];
+    }
     recordReply(session.textChannelId, roast);
     pushHistory(session.textChannelId, 'model', roast);
     try {
