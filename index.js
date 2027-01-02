@@ -214,13 +214,21 @@ async function sbRequest(path, method, body) {
   }
 }
 
+const PINNED_ROAST_MATERIAL = {
+  [CHEWPA414_USER_ID]: 'Roast material: chewpa414 aka Shrek, RAFA\'S BITCH, a walking glitch, all talk no kill, trash at the game, would only win stepping on a banana peel, belongs in the lobby. Special welcome roast every time he joins voice. Roast him in Mexican slang that his wife takes all his money. He\'s mad that April is with us in the clan and not with him.',
+};
+function withPinnedRoastMaterial(userId, facts) {
+  const pinned = PINNED_ROAST_MATERIAL[String(userId)];
+  if (!pinned || /roast material/i.test(facts || '')) return facts || '';
+  return facts ? facts + '\n' +  pinned : pinned;
+}
 async function getMemory(userId) {
-  if (memoryCache.has(userId)) return memoryCache.get(userId).facts;
+  if (memoryCache.has(userId)) return withPinnedRoastMaterial(userId, memoryCache.get(userId).facts);
   const rows = await sbRequest(`ghost_memories?user_id=eq.${encodeURIComponent(userId)}&select=facts,username`, 'GET');
   const facts = rows && rows[0] ? rows[0].facts || '' : '';
   const username = rows && rows[0] ? rows[0].username || '' : '';
   memoryCache.set(userId, { facts, username });
-  return facts;
+  return withPinnedRoastMaterial(userId, facts);
 }
 
   // For owners, never feed roast-material lines to the prompt: strip them out.
